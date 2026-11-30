@@ -1,0 +1,13 @@
+# Credenciales
+secrets.h
+
+# Build artifacts
+.gradle/
+build/
+app/build/
+*.bin
+*.apk
+local.properties
+
+# Kotlin/Gradle
+.kotlin/
