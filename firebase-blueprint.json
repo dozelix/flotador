@@ -1,0 +1,50 @@
+{
+  "entities": {
+    "UserTankProfile": {
+      "title": "UserTankProfile",
+      "description": "Authenticated user profile, monitored tank name, and latest reported tank level.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (2 to 50 characters)."
+        },
+        "tankName": {
+          "type": "string",
+          "description": "Custom name for the monitored water tank (2 to 50 characters)."
+        },
+        "lastLevel": {
+          "type": "string",
+          "enum": ["OK", "SECO"],
+          "description": "Most recent tank level status reported by the ESP32."
+        },
+        "lastReadingAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest tank reading (submitted via FieldValue.serverTimestamp())."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation server timestamp (submitted via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile or reading update server timestamp (submitted via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "tankName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserTankProfile" },
+      "description": "Per-user profile and latest water tank telemetry document."
+    }
+  }
+}

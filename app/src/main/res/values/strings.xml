@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flotador</string>
+    <string name="app_subtitle">Monitor de nivel de estanque</string>
+
+    <!-- Autenticación y Onboarding -->
+    <string name="auth_title">Controla tu estanque en tiempo real</string>
+    <string name="auth_subtitle">Inicia sesión con tu cuenta de Google o crea una cuenta nueva para vincular tu estanque y guardar su estado.</string>
+    <string name="auth_feature_local">Monitoreo local por Wi-Fi con nodo ESP32</string>
+    <string name="auth_feature_alerts">Alertas inmediatas si el nivel pasa a SECO</string>
+    <string name="auth_feature_cloud">Perfil del estanque y último estado en la nube</string>
+    <string name="auth_btn_google">Iniciar sesión con Google</string>
+    <string name="auth_btn_create_account">Crear cuenta nueva</string>
+    <string name="auth_new_account_hint">Al crear cuenta nueva podrás elegir o registrar una cuenta Google y nombrar tu estanque.</string>
+    <string name="auth_loading">Conectando con tu cuenta...</string>
+    <string name="auth_error_generic">No se pudo completar el acceso con Google. Intenta nuevamente.</string>
+
+    <string name="onboarding_title">Configura tu cuenta</string>
+    <string name="onboarding_subtitle">Personaliza tu nombre y el del estanque que vas a supervisar.</string>
+    <string name="onboarding_display_name_label">Tu nombre</string>
+    <string name="onboarding_display_name_placeholder">Ej. Samuel Mendoza</string>
+    <string name="onboarding_tank_name_label">Nombre del estanque</string>
+    <string name="onboarding_tank_name_placeholder">Ej. Estanque Principal</string>
+    <string name="onboarding_default_tank_name">Estanque Principal</string>
+    <string name="onboarding_validation_error">Ingresa al menos 2 caracteres en ambos campos (máximo 50).</string>
+    <string name="onboarding_btn_save">Guardar y comenzar</string>
+    <string name="onboarding_btn_switch_account">Usar otra cuenta</string>
+
+    <string name="sign_out_label">Cerrar sesión</string>
+    <string name="sign_out_confirm_title">¿Cerrar sesión?</string>
+    <string name="sign_out_confirm_body">Se detendrá el servidor de escucha local hasta que vuelvas a iniciar sesión.</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_confirm">Confirmar</string>
+    <string name="profile_loading">Cargando perfil del estanque...</string>
+    <string name="profile_retry">Reintentar</string>
+
+    <!-- Permisos -->
+    <string name="permissions_title">Permisos necesarios para monitorear</string>
+    <string name="permissions_subtitle">La app solicita acceso explícito antes de escuchar al nodo ESP32 en tu red local.</string>
+    <string name="perm_wifi_title">Red local y dispositivos Wi-Fi</string>
+    <string name="perm_wifi_desc">Permite consultar la dirección IP Wi-Fi del teléfono para configurar el ESP32 y recibir lecturas locales.</string>
+    <string name="perm_notif_title">Alertas cuando el estanque esté en seco</string>
+    <string name="perm_notif_desc">Envía una notificación inmediata si el flotador reporta estado SECO.</string>
+    <string name="perm_status_granted">Concedido</string>
+    <string name="perm_status_pending">Pendiente</string>
+    <string name="perm_btn_grant">Conceder permisos</string>
+    <string name="perm_btn_settings">Abrir ajustes</string>
+    <string name="perm_denied_hint">Si rechazaste algún permiso permanentemente, habilítalo desde Ajustes de la aplicación.</string>
+
+    <!-- Estados -->
+    <string name="status_ok_title">Nivel OK</string>
+    <string name="status_ok_desc">Flotador cerrado — estanque con agua</string>
+    <string name="status_seco_title">Estanque en SECO</string>
+    <string name="status_seco_desc">Alerta: el flotador indica nivel bajo o sin agua</string>
+    <string name="status_waiting_title">Esperando señal</string>
+    <string name="status_waiting_desc">Servidor listo esperando conexión del ESP32</string>
+    <string name="status_timeout_title">Sin señal del sensor</string>
+    <string name="status_timeout_desc">No se reciben lecturas recientes del ESP32 (timeout de red)</string>
+
+    <!-- Red y Configuración Wi-Fi Local -->
+    <string name="wifi_config_button">Configuración Wi-Fi local</string>
+    <string name="network_card_title">Configuración Wi-Fi local (ESP32)</string>
+    <string name="network_ssid_label">Red Wi-Fi de referencia (WIFI_SSID)</string>
+    <string name="network_host_label">STATION_HOST (IP del teléfono)</string>
+    <string name="network_custom_host_toggle">Editar host manualmente</string>
+    <string name="network_port_label">STATION_PORT (puerto TCP)</string>
+    <string name="network_port_error">Ingresa un puerto válido entre 1024 y 65535.</string>
+    <string name="network_no_wifi">Sin conexión Wi-Fi activa</string>
+    <string name="network_copy_ip">Copiar IP</string>
+    <string name="network_copied">Copiado</string>
+    <string name="network_server_listening">Escuchando en :%1$d</string>
+    <string name="network_server_error">Error al abrir puerto %1$d</string>
+    <string name="network_client_connected">ESP32 conectado (%1$s)</string>
+    <string name="network_client_idle">Sin nodo conectado actualmente</string>
+    <string name="wifi_config_save">Guardar cambios</string>
+    <string name="wifi_config_reset">Restablecer preestablecida</string>
+    <string name="wifi_config_saved">Configuración Wi-Fi actualizada</string>
+
+    <!-- Telemetría / Hora -->
+    <string name="last_reading_label">Última lectura</string>
+    <string name="last_reading_never">Sin lecturas aún</string>
+    <string name="last_known_level_label">Último estado conocido</string>
+    <string name="elapsed_seconds">%1$d s atrás</string>
+    <string name="alert_banner_seco">Atención: El nivel del estanque pasó a SECO. Verifica el suministro de agua.</string>
+
+    <!-- Notificaciones -->
+    <string name="notif_channel_name">Alertas de estanque en seco</string>
+    <string name="notif_channel_desc">Notifica cuando el flotador magnético reporta nivel SECO</string>
+    <string name="notif_seco_title">Alerta: Estanque en SECO</string>
+    <string name="notif_seco_body">El sensor flotador reportó falta de agua (%1$s).</string>
+</resources>

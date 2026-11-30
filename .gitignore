@@ -11,3 +11,6 @@ local.properties
 
 # Kotlin/Gradle
 .kotlin/
+
+# Firebase CLI debug logs
+*-debug.log
