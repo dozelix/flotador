@@ -6,16 +6,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dozelix.flotador.data.LocalWifiConfig
 import com.dozelix.flotador.data.LocalWifiConfigStore
+import com.dozelix.flotador.data.ProtocolCodec
 import com.dozelix.flotador.data.UserTankProfile
 import com.dozelix.flotador.data.UserTankRepository
+import com.dozelix.flotador.data.local.CommandLogEntity
+import com.dozelix.flotador.data.local.ReadingEntity
+import com.dozelix.flotador.data.local.TelemetrySyncRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -24,11 +30,14 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicLong
 
 enum class NivelEstado {
     ESPERANDO,
-    OK,
+    LLENO,
+    MEDIO,
     SECO,
+    FALLA,
     SIN_SENAL
 }
 
@@ -39,8 +48,21 @@ sealed interface ProfileState {
     data class Error(val message: String) : ProfileState
 }
 
+data class LastCommandFeedback(
+    val seq: Long,
+    val command: String,
+    val status: String, // PENDING, ACK, ERR, NO_LINK
+    val detail: String,
+    val timeFormatted: String
+)
+
 data class MonitorUiState(
     val nivelEstado: NivelEstado = NivelEstado.ESPERANDO,
+    val flotadorArriba: Boolean? = null,
+    val flotadorAbajo: Boolean? = null,
+    val activeLedMode: String = "AUTO",
+    val activeIntervalMs: Int = 5_000,
+    val lastReadingFromFlash: Boolean = false,
     val ultimoNivelConocido: String? = null,
     val ultimaLecturaFormatted: String? = null,
     val segundosDesdeUltimaLectura: Long? = null,
@@ -48,6 +70,11 @@ data class MonitorUiState(
     val servidorError: String? = null,
     val clienteIp: String? = null,
     val ipLocalWifi: String? = null,
+    val internetDisponible: Boolean = false,
+    val syncBackoffSeconds: Int? = null,
+    val invalidFramesCount: Int = 0,
+    val lastInvalidReason: String? = null,
+    val lastCommandFeedback: LastCommandFeedback? = null,
     val wifiConfig: LocalWifiConfig = LocalWifiConfig(),
     val wifiPermisosConcedidos: Boolean = false,
     val notifPermisoConcedido: Boolean = false,
@@ -57,13 +84,6 @@ data class MonitorUiState(
 ) {
     val todosPermisosConcedidos: Boolean
         get() = wifiPermisosConcedidos && notifPermisoConcedido
-
-    val hostVisibleParaEsp32: String?
-        get() = if (wifiConfig.useCustomHost) {
-            wifiConfig.hostOverride
-        } else {
-            ipLocalWifi
-        }
 }
 
 class PermissionChecker(context: Context) {
@@ -72,8 +92,10 @@ class PermissionChecker(context: Context) {
     fun isNotificationsGranted(): Boolean = Permissions.isNotificationsGranted(appContext)
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MonitorViewModel(
     private val userTankRepository: UserTankRepository,
+    private val telemetrySyncRepository: TelemetrySyncRepository,
     private val currentUserId: String,
     private val networkMonitor: LocalNetworkMonitor,
     private val notifier: NivelNotifier,
@@ -85,31 +107,62 @@ class MonitorViewModel(
         DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
 
     private var lastReadingMillis: Long? = null
-    private var lastSyncedCloudLevel: String? = null
+    private var activeConnectionId: Long? = null
     private var activeServer: NivelServer? = null
     private var activeServerPort: Int? = null
+    private val commandSeq = AtomicLong(100L)
+    private var syncRetryDelayMs = INITIAL_BACKOFF_MS
 
-    val profileState: StateFlow<ProfileState> = userTankRepository.observeProfile(currentUserId)
-        .map<UserTankProfile?, ProfileState> { profile ->
-            if (profile == null) {
-                ProfileState.NeedsOnboarding
-            } else {
-                ProfileState.Ready(profile)
-            }
-        }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing profile", rootError)
-            emit(ProfileState.Error(rootError.message ?: "Error al cargar el perfil"))
+    private val profileRetryTrigger = MutableStateFlow(0)
+
+    val profileState: StateFlow<ProfileState> = profileRetryTrigger
+        .flatMapLatest {
+            userTankRepository.observeProfile(currentUserId)
+                .map<UserTankProfile?, ProfileState> { profile ->
+                    if (profile == null) {
+                        ProfileState.NeedsOnboarding
+                    } else {
+                        ProfileState.Ready(profile)
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing profile", rootError)
+                    emit(ProfileState.Error(rootError.message ?: "Error al cargar el perfil"))
+                }
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = ProfileState.Loading
+        )
+
+    val recentReadings: StateFlow<List<ReadingEntity>> = telemetrySyncRepository
+        .observeRecentReadings(currentUserId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val recentCommands: StateFlow<List<CommandLogEntity>> = telemetrySyncRepository
+        .observeRecentCommands(currentUserId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val pendingSyncCount: StateFlow<Int> = telemetrySyncRepository
+        .observePendingSyncCount(currentUserId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = 0
         )
 
     private val initialWifiConfig = wifiConfigStore.load()
@@ -133,18 +186,27 @@ class MonitorViewModel(
         }
 
         viewModelScope.launch {
+            networkMonitor.isInternetAvailable.collect { online ->
+                _uiState.update { it.copy(internetDisponible = online) }
+                if (online && profileState.value is ProfileState.Ready) {
+                    syncRetryDelayMs = INITIAL_BACKOFF_MS
+                    triggerPendingSync()
+                }
+            }
+        }
+
+        viewModelScope.launch {
             profileState.collect { state ->
                 if (state is ProfileState.Ready) {
-                    if (lastSyncedCloudLevel == null) {
-                        lastSyncedCloudLevel = state.profile.lastLevel
-                    }
                     ensureServerRunning(_uiState.value.wifiConfig.port)
+                    triggerPendingSync()
                 } else {
                     stopServer()
                 }
             }
         }
 
+        // Watchdog de señal del ESP32 adaptado al intervalo configurado
         viewModelScope.launch {
             while (isActive) {
                 delay(1_000L)
@@ -153,12 +215,194 @@ class MonitorViewModel(
                 val elapsedSec = elapsedMs / 1_000L
 
                 _uiState.update { current ->
-                    val timedOut = elapsedMs > SIGNAL_TIMEOUT_MS &&
-                        (current.nivelEstado == NivelEstado.OK || current.nivelEstado == NivelEstado.SECO)
+                    val dynamicTimeoutMs = maxOf(
+                        MIN_SIGNAL_TIMEOUT_MS,
+                        current.activeIntervalMs * 2L + 3_000L
+                    )
+                    val hasActiveReadingState = current.nivelEstado == NivelEstado.LLENO ||
+                        current.nivelEstado == NivelEstado.MEDIO ||
+                        current.nivelEstado == NivelEstado.SECO ||
+                        current.nivelEstado == NivelEstado.FALLA
+                    val timedOut = elapsedMs > dynamicTimeoutMs && hasActiveReadingState
+                    if (timedOut) {
+                        activeConnectionId = null
+                    }
                     current.copy(
                         segundosDesdeUltimaLectura = elapsedSec,
                         nivelEstado = if (timedOut) NivelEstado.SIN_SENAL else current.nivelEstado,
+                        flotadorArriba = if (timedOut) null else current.flotadorArriba,
+                        flotadorAbajo = if (timedOut) null else current.flotadorAbajo,
                         clienteIp = if (timedOut) null else current.clienteIp
+                    )
+                }
+            }
+        }
+
+        // Sincronización periódica con backoff exponencial si hay cola offline pendiente en Room
+        viewModelScope.launch {
+            while (isActive) {
+                val pending = pendingSyncCount.value
+                if (pending > 0 && profileState.value is ProfileState.Ready && _uiState.value.internetDisponible) {
+                    val result = telemetrySyncRepository.syncPendingReadings(currentUserId)
+                    if (result.isSuccess) {
+                        syncRetryDelayMs = INITIAL_BACKOFF_MS
+                        _uiState.update { it.copy(syncBackoffSeconds = null) }
+                        delay(5_000L)
+                    } else {
+                        val waitSec = (syncRetryDelayMs / 1_000L).toInt()
+                        _uiState.update { it.copy(syncBackoffSeconds = waitSec) }
+                        delay(syncRetryDelayMs)
+                        syncRetryDelayMs = (syncRetryDelayMs * 2L).coerceAtMost(MAX_BACKOFF_MS)
+                    }
+                } else {
+                    syncRetryDelayMs = INITIAL_BACKOFF_MS
+                    _uiState.update { it.copy(syncBackoffSeconds = null) }
+                    delay(3_000L)
+                }
+            }
+        }
+    }
+
+    fun retryProfile() {
+        profileRetryTrigger.update { it + 1 }
+    }
+
+    fun triggerPendingSync() {
+        if (profileState.value !is ProfileState.Ready) return
+        viewModelScope.launch {
+            val result = telemetrySyncRepository.syncPendingReadings(currentUserId)
+            if (result.isSuccess) {
+                syncRetryDelayMs = INITIAL_BACKOFF_MS
+                _uiState.update { it.copy(syncBackoffSeconds = null) }
+            }
+        }
+    }
+
+    fun sendLedMode(mode: String) {
+        sendCommand(cmd = "SET_LED", value = mode.trim().uppercase())
+    }
+
+    fun sendTelemetryInterval(intervalMs: Int) {
+        sendCommand(cmd = "SET_INTERVAL", value = intervalMs.toString())
+    }
+
+    fun sendPing() {
+        sendCommand(cmd = "PING", value = "CHECK")
+    }
+
+    fun sendRawTestCommand(cmd: String, value: String) {
+        sendCommand(cmd = cmd, value = value)
+    }
+
+    private fun sendCommand(cmd: String, value: String) {
+        val secret = _uiState.value.wifiConfig.hmacSecret
+        val now = System.currentTimeMillis()
+        val timeText = timeFormatter.format(Instant.ofEpochMilli(now))
+        val seq = commandSeq.incrementAndGet()
+
+        if (!_uiState.value.wifiConfig.hasValidHmacSecret) {
+            viewModelScope.launch {
+                telemetrySyncRepository.recordOutboundCommand(
+                    userId = currentUserId,
+                    seq = seq,
+                    command = cmd,
+                    value = value,
+                    status = "ERR",
+                    detail = "Configura token HMAC (>=12 chars)",
+                    createdAtMillis = now
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    lastCommandFeedback = LastCommandFeedback(
+                        seq = seq,
+                        command = cmd,
+                        status = "ERR",
+                        detail = "Configura token HMAC en Red local",
+                        timeFormatted = timeText
+                    )
+                )
+            }
+            return
+        }
+
+        val server = activeServer
+        if (server == null || _uiState.value.clienteIp == null) {
+            viewModelScope.launch {
+                telemetrySyncRepository.recordOutboundCommand(
+                    userId = currentUserId,
+                    seq = seq,
+                    command = cmd,
+                    value = value,
+                    status = "NO_LINK",
+                    detail = "ESP32 desconectado",
+                    createdAtMillis = now
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    lastCommandFeedback = LastCommandFeedback(
+                        seq = seq,
+                        command = cmd,
+                        status = "NO_LINK",
+                        detail = "ESP32 sin enlace TCP activo",
+                        timeFormatted = timeText
+                    )
+                )
+            }
+            return
+        }
+
+        val frame = ProtocolCodec.buildSignedCommandFrame(
+            seq = seq,
+            cmd = cmd,
+            value = value,
+            secret = secret
+        )
+
+        viewModelScope.launch {
+            telemetrySyncRepository.recordOutboundCommand(
+                userId = currentUserId,
+                seq = seq,
+                command = cmd,
+                value = value,
+                status = "PENDING",
+                detail = "Enviado ($value)",
+                createdAtMillis = now
+            )
+            _uiState.update {
+                it.copy(
+                    lastCommandFeedback = LastCommandFeedback(
+                        seq = seq,
+                        command = cmd,
+                        status = "PENDING",
+                        detail = "Enviando $cmd ($value)...",
+                        timeFormatted = timeText
+                    )
+                )
+            }
+
+            val sent = server.sendCommandFrame(frame)
+            if (!sent) {
+                val errAt = System.currentTimeMillis()
+                val errTime = timeFormatter.format(Instant.ofEpochMilli(errAt))
+                telemetrySyncRepository.recordCommandResponse(
+                    userId = currentUserId,
+                    seq = seq,
+                    status = "NO_LINK",
+                    detail = "Desconexión al transmitir orden",
+                    respondedAtMillis = errAt
+                )
+                _uiState.update {
+                    it.copy(
+                        clienteIp = null,
+                        lastCommandFeedback = LastCommandFeedback(
+                            seq = seq,
+                            command = cmd,
+                            status = "NO_LINK",
+                            detail = "Desconexión al transmitir orden",
+                            timeFormatted = errTime
+                        )
                     )
                 }
             }
@@ -169,7 +413,10 @@ class MonitorViewModel(
         if (activeServer != null && activeServerPort == port) return
         stopServer()
         activeServerPort = port
-        val server = NivelServer(port = port) { event ->
+        val server = NivelServer(
+            port = port,
+            secretProvider = { _uiState.value.wifiConfig.hmacSecret }
+        ) { event ->
             handleServerEvent(event)
         }
         activeServer = server
@@ -180,6 +427,7 @@ class MonitorViewModel(
         activeServer?.stop()
         activeServer = null
         activeServerPort = null
+        activeConnectionId = null
         _uiState.update { it.copy(servidorActivo = false, clienteIp = null) }
     }
 
@@ -192,15 +440,84 @@ class MonitorViewModel(
                 _uiState.update { it.copy(servidorActivo = false, servidorError = event.reason) }
             }
             is ServerEvent.ClientConnected -> {
+                activeConnectionId = event.connectionId
                 _uiState.update { it.copy(clienteIp = event.clientIp) }
             }
-            is ServerEvent.Reading -> {
+            is ServerEvent.InvalidFrame -> {
+                _uiState.update {
+                    it.copy(
+                        invalidFramesCount = it.invalidFramesCount + 1,
+                        lastInvalidReason = event.reason
+                    )
+                }
+            }
+            is ServerEvent.CommandAck -> {
+                val now = System.currentTimeMillis()
+                val timeText = timeFormatter.format(Instant.ofEpochMilli(now))
+                viewModelScope.launch {
+                    telemetrySyncRepository.recordCommandResponse(
+                        userId = currentUserId,
+                        seq = event.seq,
+                        status = "ACK",
+                        detail = event.detail,
+                        respondedAtMillis = now
+                    )
+                }
+                _uiState.update { current ->
+                    val updatedLed = if (event.cmd == "SET_LED" && event.detail.startsWith("LED=")) {
+                        event.detail.removePrefix("LED=")
+                    } else current.activeLedMode
+                    val updatedInterval = if (event.cmd == "SET_INTERVAL" && event.detail.startsWith("INTERVAL_MS=")) {
+                        event.detail.removePrefix("INTERVAL_MS=").toIntOrNull() ?: current.activeIntervalMs
+                    } else current.activeIntervalMs
+
+                    current.copy(
+                        activeLedMode = updatedLed,
+                        activeIntervalMs = updatedInterval,
+                        lastCommandFeedback = LastCommandFeedback(
+                            seq = event.seq,
+                            command = event.cmd,
+                            status = "ACK",
+                            detail = event.detail,
+                            timeFormatted = timeText
+                        )
+                    )
+                }
+            }
+            is ServerEvent.CommandErr -> {
+                val now = System.currentTimeMillis()
+                val timeText = timeFormatter.format(Instant.ofEpochMilli(now))
+                viewModelScope.launch {
+                    telemetrySyncRepository.recordCommandResponse(
+                        userId = currentUserId,
+                        seq = event.seq,
+                        status = "ERR",
+                        detail = event.reason,
+                        respondedAtMillis = now
+                    )
+                }
+                _uiState.update { current ->
+                    current.copy(
+                        lastCommandFeedback = LastCommandFeedback(
+                            seq = event.seq,
+                            command = event.cmd,
+                            status = "ERR",
+                            detail = event.reason,
+                            timeFormatted = timeText
+                        )
+                    )
+                }
+            }
+            is ServerEvent.TelemetryReading -> {
+                activeConnectionId = event.connectionId
                 val now = System.currentTimeMillis()
                 lastReadingMillis = now
                 val timeText = timeFormatter.format(Instant.ofEpochMilli(now))
                 val nextEstado = when (event.nivel) {
-                    "OK" -> NivelEstado.OK
+                    "LLENO" -> NivelEstado.LLENO
+                    "MEDIO", "OK" -> NivelEstado.MEDIO
                     "SECO" -> NivelEstado.SECO
+                    "FALLA" -> NivelEstado.FALLA
                     else -> NivelEstado.ESPERANDO
                 }
 
@@ -210,11 +527,18 @@ class MonitorViewModel(
                 _uiState.update { current ->
                     if (nextEstado == NivelEstado.SECO && current.nivelEstado != NivelEstado.SECO) {
                         shouldNotifySeco = true
-                    } else if (nextEstado == NivelEstado.OK && current.nivelEstado != NivelEstado.OK) {
+                    } else if ((nextEstado == NivelEstado.LLENO || nextEstado == NivelEstado.MEDIO) &&
+                        current.nivelEstado != nextEstado
+                    ) {
                         shouldClearSeco = true
                     }
                     current.copy(
                         nivelEstado = nextEstado,
+                        flotadorArriba = event.flotadorArriba,
+                        flotadorAbajo = event.flotadorAbajo,
+                        activeLedMode = event.ledMode ?: current.activeLedMode,
+                        activeIntervalMs = event.intervalMs ?: current.activeIntervalMs,
+                        lastReadingFromFlash = event.bufferedFromFlash,
                         ultimoNivelConocido = event.nivel,
                         ultimaLecturaFormatted = timeText,
                         segundosDesdeUltimaLectura = 0L,
@@ -228,22 +552,36 @@ class MonitorViewModel(
                     notifier.clearSecoNotification()
                 }
 
-                if ((event.nivel == "OK" || event.nivel == "SECO") &&
-                    lastSyncedCloudLevel != event.nivel &&
-                    profileState.value is ProfileState.Ready
-                ) {
-                    lastSyncedCloudLevel = event.nivel
-                    viewModelScope.launch {
-                        userTankRepository.updateTankStatus(currentUserId, event.nivel)
+                viewModelScope.launch {
+                    telemetrySyncRepository.recordTelemetry(
+                        userId = currentUserId,
+                        seq = event.seq,
+                        nivel = event.nivel,
+                        arriba = event.flotadorArriba,
+                        abajo = event.flotadorAbajo,
+                        ledMode = event.ledMode,
+                        intervalMs = event.intervalMs,
+                        bufferedFromFlash = event.bufferedFromFlash,
+                        uptimeMs = event.uptimeMs,
+                        recordedAtMillis = now
+                    )
+                    if (profileState.value is ProfileState.Ready && _uiState.value.internetDisponible) {
+                        telemetrySyncRepository.syncPendingReadings(currentUserId)
                     }
                 }
             }
             is ServerEvent.ClientDisconnected -> {
-                _uiState.update { current ->
-                    if (current.clienteIp == event.clientIp) {
-                        current.copy(clienteIp = null)
-                    } else {
-                        current
+                if (activeConnectionId == event.connectionId) {
+                    activeConnectionId = null
+                    _uiState.update { current ->
+                        val switchedToNoSignal = current.nivelEstado == NivelEstado.LLENO ||
+                            current.nivelEstado == NivelEstado.MEDIO ||
+                            current.nivelEstado == NivelEstado.SECO ||
+                            current.nivelEstado == NivelEstado.FALLA
+                        current.copy(
+                            clienteIp = null,
+                            nivelEstado = if (switchedToNoSignal) NivelEstado.SIN_SENAL else current.nivelEstado
+                        )
                     }
                 }
             }
@@ -284,13 +622,15 @@ class MonitorViewModel(
         ssid: String,
         hostOverride: String,
         useCustomHost: Boolean,
-        port: Int
+        port: Int,
+        hmacSecret: String
     ) {
         val sanitized = LocalWifiConfig(
-            ssid = ssid.trim().ifBlank { LocalWifiConfig.DEFAULT_SSID },
+            ssid = ssid.trim(),
             hostOverride = hostOverride.trim().ifBlank { LocalWifiConfig.DEFAULT_HOST },
             useCustomHost = useCustomHost,
-            port = port.coerceIn(1024, 65535)
+            port = port.coerceIn(1024, 65535),
+            hmacSecret = hmacSecret.trim()
         )
         wifiConfigStore.save(sanitized)
         val portChanged = _uiState.value.wifiConfig.port != sanitized.port
@@ -336,6 +676,8 @@ class MonitorViewModel(
 
     companion object {
         private const val TAG = "MonitorVM"
-        private const val SIGNAL_TIMEOUT_MS = 5_500L
+        private const val MIN_SIGNAL_TIMEOUT_MS = 12_000L
+        private const val INITIAL_BACKOFF_MS = 1_000L
+        private const val MAX_BACKOFF_MS = 30_000L
     }
 }

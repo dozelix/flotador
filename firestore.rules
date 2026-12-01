@@ -16,6 +16,10 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -34,7 +38,7 @@ service cloud.firestore {
              data.tankName is string &&
              data.tankName.size() >= 2 &&
              data.tankName.size() <= 50 &&
-             (!('lastLevel' in data) || (data.lastLevel is string && data.lastLevel in ['OK', 'SECO'])) &&
+             (!('lastLevel' in data) || (data.lastLevel is string && data.lastLevel in ['LLENO', 'MEDIO', 'OK', 'SECO', 'FALLA'])) &&
              (!('lastReadingAt' in data) || (data.lastReadingAt is timestamp && data.lastReadingAt <= request.time)) &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
@@ -42,20 +46,34 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidSyncedReading(data, readingId) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.dedupKey is string &&
+             data.dedupKey == readingId &&
+             data.dedupKey.size() >= 4 &&
+             data.dedupKey.size() <= 96 &&
+             data.nivel is string &&
+             data.nivel in ['LLENO', 'MEDIO', 'OK', 'SECO', 'FALLA'] &&
+             (!('arriba' in data) || data.arriba is bool) &&
+             (!('abajo' in data) || data.abajo is bool) &&
+             data.bufferedFromFlash is bool &&
+             data.recordedAtMillis is int &&
+             data.recordedAtMillis > 0 &&
+             data.syncedAt is timestamp &&
+             data.syncedAt <= request.time;
+    }
+
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow get: if isOwner(userId);
       allow list: if false;
 
-      allow create: if isSignedIn() &&
-                       isValidId(userId) &&
-                       request.auth.uid == userId &&
+      allow create: if isOwner(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'tankName', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'displayName', 'tankName', 'lastLevel', 'lastReadingAt', 'createdAt', 'updatedAt']) &&
                        isValidUserTankProfile(incoming());
 
-      allow update: if isSignedIn() &&
-                       isValidId(userId) &&
-                       request.auth.uid == userId &&
+      allow update: if isOwner(userId) &&
                        isValidUserTankProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
@@ -67,13 +85,27 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly(['lastLevel', 'lastReadingAt', 'updatedAt']) &&
                            'lastLevel' in incoming() &&
                            'lastReadingAt' in incoming() &&
-                           incoming().lastLevel in ['OK', 'SECO'] &&
+                           incoming().lastLevel in ['LLENO', 'MEDIO', 'OK', 'SECO', 'FALLA'] &&
                            incoming().lastReadingAt is timestamp &&
                            incoming().lastReadingAt <= request.time
                          )
                        );
 
-      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow delete: if isOwner(userId);
+
+      match /readings/{readingId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(readingId) &&
+                         incoming().keys().hasAll(['userId', 'dedupKey', 'nivel', 'bufferedFromFlash', 'recordedAtMillis', 'syncedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dedupKey', 'nivel', 'arriba', 'abajo', 'bufferedFromFlash', 'recordedAtMillis', 'syncedAt']) &&
+                         isValidSyncedReading(incoming(), readingId);
+        allow update: if isOwner(userId) &&
+                         isValidId(readingId) &&
+                         isValidSyncedReading(incoming(), readingId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['syncedAt']);
+        allow delete: if isOwner(userId);
+      }
     }
   }
 }

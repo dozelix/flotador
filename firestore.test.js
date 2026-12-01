@@ -40,10 +40,11 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user: cannot read, list, or write user profiles", async () => {
+test("Unauthenticated user: cannot read, list, or write user profiles or readings", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(unauthDb.collection("users").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("readings").get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -55,11 +56,10 @@ test("Unauthenticated user: cannot read, list, or write user profiles", async ()
   );
 });
 
-test("Authenticated owner: valid create, profile update, and tank status sync succeed", async () => {
+test("Authenticated owner: valid create, profile update, tank status sync, and idempotent readings succeed", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Mirror UserTankRepository.createProfile payload
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -70,10 +70,8 @@ test("Authenticated owner: valid create, profile update, and tank status sync su
     })
   );
 
-  // Mirror UserTankRepository.getProfile / observeProfile
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).get());
 
-  // Mirror Action 1: updateProfile (displayName, tankName, updatedAt)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       displayName: "Alice M.",
@@ -82,20 +80,59 @@ test("Authenticated owner: valid create, profile update, and tank status sync su
     })
   );
 
-  // Mirror Action 2: updateTankStatus (lastLevel, lastReadingAt, updatedAt)
+  for (const level of ["LLENO", "MEDIO", "SECO", "FALLA", "OK"]) {
+    await assertSucceeds(
+      aliceDb.collection("users").doc(ALICE_UID).update({
+        lastLevel: level,
+        lastReadingAt: new Date(Date.now() - 1500),
+        updatedAt: new Date(Date.now() - 1500),
+      })
+    );
+  }
+
+  // Mirror Room -> Firestore deduplicated reading create
+  const dedupKey = "rd_1700000000000_14";
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      lastLevel: "OK",
-      lastReadingAt: new Date(Date.now() - 1500),
-      updatedAt: new Date(Date.now() - 1500),
+    aliceDb.collection("users").doc(ALICE_UID).collection("readings").doc(dedupKey).set({
+      userId: ALICE_UID,
+      dedupKey,
+      nivel: "MEDIO",
+      arriba: false,
+      abajo: true,
+      bufferedFromFlash: true,
+      recordedAtMillis: 1700000000000,
+      syncedAt: new Date(Date.now() - 1000),
     })
   );
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      lastLevel: "SECO",
-      lastReadingAt: new Date(Date.now() - 1000),
-      updatedAt: new Date(Date.now() - 1000),
+    aliceDb.collection("users").doc(ALICE_UID).collection("readings").get()
+  );
+
+  // Idempotent retry updating only syncedAt succeeds; mutating nivel fails
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readings").doc(dedupKey).set({
+      userId: ALICE_UID,
+      dedupKey,
+      nivel: "MEDIO",
+      arriba: false,
+      abajo: true,
+      bufferedFromFlash: true,
+      recordedAtMillis: 1700000000000,
+      syncedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readings").doc(dedupKey).set({
+      userId: ALICE_UID,
+      dedupKey,
+      nivel: "SECO",
+      arriba: false,
+      abajo: false,
+      bufferedFromFlash: false,
+      recordedAtMillis: 1700000000000,
+      syncedAt: new Date(Date.now() - 400),
     })
   );
 });
@@ -114,6 +151,7 @@ test("Authenticated user: rejects cross-user access and list queries", async () 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertFails(aliceDb.collection("users").doc(BOB_UID).get());
   await assertFails(aliceDb.collection("users").get());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("readings").get());
   await assertFails(
     aliceDb.collection("users").doc(BOB_UID).update({
       tankName: "Hijacked",
@@ -127,7 +165,6 @@ test("Security invariants: rejects invalid enum, ghost fields, immutable edits, 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Reject ghost field (e.g. role / isAdmin) on create
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -139,7 +176,6 @@ test("Security invariants: rejects invalid enum, ghost fields, immutable edits, 
     })
   );
 
-  // Reject userId spoofing
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: BOB_UID,
@@ -150,7 +186,6 @@ test("Security invariants: rejects invalid enum, ghost fields, immutable edits, 
     })
   );
 
-  // Create valid baseline document
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -161,7 +196,6 @@ test("Security invariants: rejects invalid enum, ghost fields, immutable edits, 
     })
   );
 
-  // Reject invalid lastLevel enum value
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       lastLevel: "DESCONOCIDO",
@@ -170,7 +204,18 @@ test("Security invariants: rejects invalid enum, ghost fields, immutable edits, 
     })
   );
 
-  // Reject mutating immutable createdAt
+  // Reject mismatched dedupKey vs docId
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("readings").doc("rd_12345").set({
+      userId: ALICE_UID,
+      dedupKey: "rd_other",
+      nivel: "OK",
+      bufferedFromFlash: false,
+      recordedAtMillis: 1700000000000,
+      syncedAt: new Date(Date.now() - 1000),
+    })
+  );
+
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       displayName: "Alice 2",
@@ -180,7 +225,6 @@ test("Security invariants: rejects invalid enum, ghost fields, immutable edits, 
     })
   );
 
-  // Reject future timestamp
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       lastLevel: "OK",

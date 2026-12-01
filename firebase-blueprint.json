@@ -19,8 +19,8 @@
         },
         "lastLevel": {
           "type": "string",
-          "enum": ["OK", "SECO"],
-          "description": "Most recent tank level status reported by the ESP32."
+          "enum": ["LLENO", "MEDIO", "OK", "SECO", "FALLA"],
+          "description": "Most recent tank level status reported by the dual-float ESP32."
         },
         "lastReadingAt": {
           "type": "string",
@@ -39,12 +39,58 @@
         }
       },
       "required": ["userId", "displayName", "tankName", "createdAt", "updatedAt"]
+    },
+    "SyncedTankReading": {
+      "title": "SyncedTankReading",
+      "description": "Deduplicated tank level reading synchronized from Room local storage to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "dedupKey": {
+          "type": "string",
+          "description": "Deterministic key matching the document ID to guarantee idempotent sync."
+        },
+        "nivel": {
+          "type": "string",
+          "enum": ["LLENO", "MEDIO", "OK", "SECO", "FALLA"],
+          "description": "Tank level classification."
+        },
+        "arriba": {
+          "type": "boolean",
+          "description": "Upper float switch state (true = water detected)."
+        },
+        "abajo": {
+          "type": "boolean",
+          "description": "Lower float switch state (true = water detected)."
+        },
+        "bufferedFromFlash": {
+          "type": "boolean",
+          "description": "True if replayed from ESP32 LittleFS flash buffer after an outage."
+        },
+        "recordedAtMillis": {
+          "type": "integer",
+          "description": "Device epoch milliseconds when the reading was recorded."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when the reading was synchronized."
+        }
+      },
+      "required": ["userId", "dedupKey", "nivel", "bufferedFromFlash", "recordedAtMillis", "syncedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserTankProfile" },
       "description": "Per-user profile and latest water tank telemetry document."
+    },
+    "/users/{userId}/readings/{readingId}": {
+      "schema": { "$ref": "#/entities/SyncedTankReading" },
+      "description": "Deduplicated chronological tank telemetry synced from Room offline buffer."
     }
   }
 }

@@ -48,23 +48,67 @@
     <string name="perm_denied_hint">Si rechazaste algún permiso permanentemente, habilítalo desde Ajustes de la aplicación.</string>
 
     <!-- Estados -->
-    <string name="status_ok_title">Nivel OK</string>
-    <string name="status_ok_desc">Flotador cerrado — estanque con agua</string>
+    <string name="status_lleno_title">Estanque LLENO</string>
+    <string name="status_lleno_desc">Flotador superior e inferior cerrados — nivel máximo</string>
+    <string name="status_medio_title">Nivel MEDIO</string>
+    <string name="status_medio_desc">Flotador inferior con agua — por debajo del nivel máximo</string>
     <string name="status_seco_title">Estanque en SECO</string>
-    <string name="status_seco_desc">Alerta: el flotador indica nivel bajo o sin agua</string>
+    <string name="status_seco_desc">Alerta: ambos flotadores indican estanque sin agua</string>
+    <string name="status_falla_title">Revisar sensores</string>
+    <string name="status_falla_desc">Flotador superior activo mientras el inferior marca sin agua</string>
     <string name="status_waiting_title">Esperando señal</string>
     <string name="status_waiting_desc">Servidor listo esperando conexión del ESP32</string>
     <string name="status_timeout_title">Sin señal del sensor</string>
-    <string name="status_timeout_desc">No se reciben lecturas recientes del ESP32 (timeout de red)</string>
+    <string name="status_timeout_desc">ESP32 desconectado — reconexión automática activa al volver el nodo</string>
 
-    <!-- Red y Configuración Wi-Fi Local -->
-    <string name="wifi_config_button">Configuración Wi-Fi local</string>
-    <string name="network_card_title">Configuración Wi-Fi local (ESP32)</string>
-    <string name="network_ssid_label">Red Wi-Fi de referencia (WIFI_SSID)</string>
+    <!-- Flotadores individuales -->
+    <string name="float_top_label">Flotador arriba</string>
+    <string name="float_bottom_label">Flotador abajo</string>
+    <string name="float_state_water">Con agua</string>
+    <string name="float_state_dry">Sin agua</string>
+    <string name="float_state_unknown">Sin dato</string>
+
+    <!-- Comandos Bidireccionales -->
+    <string name="cmd_card_title">Control y comandos ESP32</string>
+    <string name="cmd_led_label">LED integrado (GPIO 2)</string>
+    <string name="cmd_interval_label">Intervalo de telemetría (1000–60000 ms)</string>
+    <string name="cmd_apply_interval">Aplicar</string>
+    <string name="cmd_ping_btn">Ping</string>
+    <string name="cmd_demo_tests_toggle">Pruebas de validación (Demo)</string>
+    <string name="cmd_test_unknown_btn">Comando inexistente</string>
+    <string name="cmd_test_out_of_range_btn">Valor fuera de rango</string>
+    <string name="cmd_no_hmac_banner">Configura un token HMAC seguro en Red local para habilitar órdenes firmadas.</string>
+
+    <!-- Historial Room y Cola Offline -->
+    <string name="history_button_label">Historial y cola offline (Room)</string>
+    <string name="history_pending_badge">%1$d pendientes</string>
+    <string name="history_all_synced">Sincronizado</string>
+    <string name="history_tab_readings">Lecturas (%1$d)</string>
+    <string name="history_tab_commands">Comandos ACK/ERR (%1$d)</string>
+    <string name="history_sync_now">Sincronizar</string>
+    <string name="history_empty_readings">Sin lecturas guardadas en Room todavía.</string>
+    <string name="history_empty_commands">Sin órdenes enviadas todavía.</string>
+    <string name="history_source_flash">Desde flash ESP32</string>
+    <string name="history_source_live">En vivo</string>
+    <string name="history_synced_tag">Nube OK</string>
+    <string name="history_pending_tag">Solo local</string>
+    <string name="history_invalid_frames">Tramas descartadas: %1$d (%2$s)</string>
+
+    <!-- Red, Seguridad Keystore y Configuración Wi-Fi Local -->
+    <string name="wifi_config_button">Configuración Wi-Fi y HMAC</string>
+    <string name="network_card_title">Red local y token HMAC (Keystore)</string>
+    <string name="network_ssid_label">Nombre de red Wi-Fi de referencia</string>
+    <string name="network_ssid_placeholder">Ej. MiRedHogar (sin claves por defecto)</string>
     <string name="network_host_label">STATION_HOST (IP del teléfono)</string>
     <string name="network_custom_host_toggle">Editar host manualmente</string>
     <string name="network_port_label">STATION_PORT (puerto TCP)</string>
     <string name="network_port_error">Ingresa un puerto válido entre 1024 y 65535.</string>
+    <string name="network_hmac_label">Token compartido HMAC-SHA256</string>
+    <string name="network_hmac_placeholder">Mínimo 12 caracteres (prohibido 1234)</string>
+    <string name="network_hmac_error">Usa al menos 12 caracteres variados; no se permiten claves de fábrica como 1234.</string>
+    <string name="network_hmac_generate">Generar token</string>
+    <string name="network_hmac_copy">Copiar token</string>
+    <string name="network_keystore_note">Almacenado cifrado localmente con Android Keystore (AES-256-GCM).</string>
     <string name="network_no_wifi">Sin conexión Wi-Fi activa</string>
     <string name="network_copy_ip">Copiar IP</string>
     <string name="network_copied">Copiado</string>
@@ -73,19 +117,23 @@
     <string name="network_client_connected">ESP32 conectado (%1$s)</string>
     <string name="network_client_idle">Sin nodo conectado actualmente</string>
     <string name="wifi_config_save">Guardar cambios</string>
-    <string name="wifi_config_reset">Restablecer preestablecida</string>
-    <string name="wifi_config_saved">Configuración Wi-Fi actualizada</string>
+    <string name="wifi_config_reset">Limpiar configuración</string>
+    <string name="wifi_config_saved">Configuración cifrada en Keystore</string>
+    <string name="wifi_config_reset_done">Configuración restablecida sin secretos</string>
 
     <!-- Telemetría / Hora -->
     <string name="last_reading_label">Última lectura</string>
     <string name="last_reading_never">Sin lecturas aún</string>
     <string name="last_known_level_label">Último estado conocido</string>
+    <string name="profile_cloud_last_level">Último en nube: %1$s</string>
     <string name="elapsed_seconds">%1$d s atrás</string>
     <string name="alert_banner_seco">Atención: El nivel del estanque pasó a SECO. Verifica el suministro de agua.</string>
+    <string name="alert_banner_falla">Lectura inconsistente entre flotador superior e inferior. Revisa el cableado o posible atasco.</string>
+    <string name="alert_banner_timeout">Sin señal del ESP32: la app permanece escuchando y reconectará automáticamente al encender el nodo.</string>
 
     <!-- Notificaciones -->
     <string name="notif_channel_name">Alertas de estanque en seco</string>
-    <string name="notif_channel_desc">Notifica cuando el flotador magnético reporta nivel SECO</string>
+    <string name="notif_channel_desc">Notifica cuando los flotadores reportan nivel SECO</string>
     <string name="notif_seco_title">Alerta: Estanque en SECO</string>
-    <string name="notif_seco_body">El sensor flotador reportó falta de agua (%1$s).</string>
+    <string name="notif_seco_body">Ambos flotadores reportaron falta de agua (%1$s).</string>
 </resources>

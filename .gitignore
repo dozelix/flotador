@@ -1,16 +1,41 @@
-# Credenciales
-secrets.h
-
-# Build artifacts
+# --- Android Studio / Gradle ---
+*.iml
 .gradle/
+.idea/
+.kotlin/
+local.properties
+/captures/
+.externalNativeBuild/
+.cxx/
 build/
 app/build/
-*.bin
+
+# --- Compilados e instalables (el APK va en Releases, no en el código) ---
 *.apk
-local.properties
+*.aab
+*.ap_
+*.dex
 
-# Kotlin/Gradle
-.kotlin/
+# --- Claves y credenciales: NUNCA al repositorio ---
+*.jks
+*.keystore
+secrets.h
+firmware/secrets.h
+secrets.properties
+.env
+google-services.json
+app/google-services.json
 
-# Firebase CLI debug logs
+# --- Arduino / PlatformIO ---
+.pio/
+.vscode/
+*.elf
+*.bin
+*.hex
+
+# --- Logs y emuladores ---
 *-debug.log
+
+# --- Sistema operativo ---
+.DS_Store
+Thumbs.db

@@ -18,15 +18,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -54,6 +64,8 @@ import com.dozelix.flotador.data.LocalWifiConfigStore
 import com.dozelix.flotador.data.UserTankRepository
 import com.dozelix.flotador.data.attemptAutoSignIn
 import com.dozelix.flotador.data.authStateFlow
+import com.dozelix.flotador.data.local.FlotadorDatabase
+import com.dozelix.flotador.data.local.TelemetrySyncRepository
 import com.dozelix.flotador.data.signOutWithCleanup
 import com.dozelix.flotador.ui.AuthScreen
 import com.dozelix.flotador.ui.MonitorScreen
@@ -88,7 +100,6 @@ private fun AppNavigation() {
         .collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
     var autoSignInAttempted by remember { mutableStateOf(false) }
-    var isCheckingSession by remember { mutableStateOf(auth.currentUser == null) }
 
     LaunchedEffect(Unit) {
         if (!autoSignInAttempted) {
@@ -97,23 +108,17 @@ private fun AppNavigation() {
                 attemptAutoSignIn(
                     context = context,
                     credentialManager = credentialManager,
-                    onAuthSuccess = { isCheckingSession = false },
-                    onUnauthenticated = { isCheckingSession = false },
+                    onAuthSuccess = {},
+                    onUnauthenticated = {},
                     scope = scope
                 )
-            } else {
-                isCheckingSession = false
             }
         }
     }
 
     val user = currentUser
     if (user == null) {
-        if (isCheckingSession) {
-            LoadingScaffold(message = stringResource(R.string.auth_loading))
-        } else {
-            AuthScreen(onAuthSuccess = { isCheckingSession = false })
-        }
+        AuthScreen(onAuthSuccess = {})
     } else {
         key(user.uid) {
             AuthenticatedFlow(
@@ -144,8 +149,16 @@ private fun AuthenticatedFlow(
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val userTankRepo = UserTankRepository(db)
+                val roomDao = FlotadorDatabase.getInstance(app).flotadorDao()
+                val telemetrySyncRepo = TelemetrySyncRepository(
+                    dao = roomDao,
+                    db = db,
+                    userTankRepository = userTankRepo
+                )
                 MonitorViewModel(
-                    userTankRepository = UserTankRepository(db),
+                    userTankRepository = userTankRepo,
+                    telemetrySyncRepository = telemetrySyncRepo,
                     currentUserId = currentUserId,
                     networkMonitor = LocalNetworkMonitor(app),
                     notifier = NivelNotifier(app),
@@ -158,6 +171,9 @@ private fun AuthenticatedFlow(
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recentReadings by viewModel.recentReadings.collectAsStateWithLifecycle()
+    val recentCommands by viewModel.recentCommands.collectAsStateWithLifecycle()
+    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -204,6 +220,9 @@ private fun AuthenticatedFlow(
             MonitorScreen(
                 profile = pState.profile,
                 uiState = uiState,
+                recentReadings = recentReadings,
+                recentCommands = recentCommands,
+                pendingSyncCount = pendingSyncCount,
                 onRequestPermissions = {
                     permissionLauncher.launch(Permissions.runtime)
                 },
@@ -214,23 +233,29 @@ private fun AuthenticatedFlow(
                     )
                     context.startActivity(intent)
                 },
-                onCopyIp = { ip ->
+                onCopyText = { label, text ->
                     val clipboard =
                         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("STATION_HOST", ip))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
                 },
-                onSaveWifiConfig = { ssid, hostOverride, useCustomHost, port ->
-                    viewModel.saveWifiConfig(ssid, hostOverride, useCustomHost, port)
+                onSaveWifiConfig = { ssid, hostOverride, useCustomHost, port, hmacSecret ->
+                    viewModel.saveWifiConfig(ssid, hostOverride, useCustomHost, port, hmacSecret)
                 },
                 onResetWifiConfig = {
                     viewModel.resetWifiConfig()
                 },
+                onSendLedMode = { mode -> viewModel.sendLedMode(mode) },
+                onSendTelemetryInterval = { intervalMs -> viewModel.sendTelemetryInterval(intervalMs) },
+                onSendPing = { viewModel.sendPing() },
+                onSendCustomTestCommand = { cmd, value -> viewModel.sendRawTestCommand(cmd, value) },
+                onSyncNow = { viewModel.triggerPendingSync() },
                 onSignOut = performSignOut
             )
         }
         is ProfileState.Error -> {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.safeDrawing
             ) { innerPadding ->
                 Box(
@@ -240,17 +265,49 @@ private fun AuthenticatedFlow(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = pState.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
+                    ElevatedCard(
+                        modifier = Modifier
+                            .widthIn(max = 480.dp)
+                            .fillMaxWidth(),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
                         )
-                        Button(onClick = performSignOut) {
-                            Text(stringResource(R.string.sign_out_label))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Text(
+                                text = pState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center
+                            )
+                            Button(
+                                onClick = { viewModel.retryProfile() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                            ) {
+                                Text(stringResource(R.string.profile_retry))
+                            }
+                            OutlinedButton(
+                                onClick = performSignOut,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                            ) {
+                                Text(stringResource(R.string.sign_out_label))
+                            }
                         }
                     }
                 }

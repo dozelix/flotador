@@ -57,6 +57,11 @@ import com.dozelix.flotador.R
 import com.dozelix.flotador.data.onGoogleSignInClicked
 import com.dozelix.flotador.ui.theme.LocalStatusColors
 
+private enum class AuthAction {
+    SIGN_IN,
+    CREATE_ACCOUNT
+}
+
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
@@ -65,30 +70,31 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    var isLoading by remember { mutableStateOf(false) }
+    var activeAction by remember { mutableStateOf<AuthAction?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val isLoading = activeAction != null
     val primaryColor = MaterialTheme.colorScheme.primary
     val backgroundBase = MaterialTheme.colorScheme.background
     val statusColors = LocalStatusColors.current
 
-    fun launchGoogleAuth() {
-        isLoading = true
+    fun launchGoogleAuth(action: AuthAction) {
+        activeAction = action
         errorMessage = null
         onGoogleSignInClicked(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = {
-                isLoading = false
+                activeAction = null
                 onAuthSuccess()
             },
             onAuthError = { msg ->
-                isLoading = false
+                activeAction = null
                 errorMessage = msg
             },
             scope = scope,
             onAuthCancelled = {
-                isLoading = false
+                activeAction = null
             }
         )
     }
@@ -205,14 +211,14 @@ fun AuthScreen(
                         }
 
                         Button(
-                            onClick = { launchGoogleAuth() },
+                            onClick = { launchGoogleAuth(AuthAction.SIGN_IN) },
                             enabled = !isLoading,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
                                 .testTag("google_sign_in_button")
                         ) {
-                            if (isLoading) {
+                            if (activeAction == AuthAction.SIGN_IN) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     color = MaterialTheme.colorScheme.onPrimary,
@@ -232,20 +238,30 @@ fun AuthScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { launchGoogleAuth() },
+                            onClick = { launchGoogleAuth(AuthAction.CREATE_ACCOUNT) },
                             enabled = !isLoading,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .minimumInteractiveComponentSize()
                                 .testTag("create_account_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PersonAdd,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(text = stringResource(R.string.auth_btn_create_account))
+                            if (activeAction == AuthAction.CREATE_ACCOUNT) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(text = stringResource(R.string.auth_loading))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(text = stringResource(R.string.auth_btn_create_account))
+                            }
                         }
 
                         Text(

@@ -106,24 +106,28 @@ fun PermissionCard(
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onRequestPermissions,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                         .testTag("grant_permissions_button")
                 ) {
-                    Text(text = stringResource(R.string.perm_btn_grant))
+                    Text(
+                        text = stringResource(R.string.perm_btn_grant),
+                        maxLines = 1
+                    )
                 }
 
                 if (wasPreviouslyRequested) {
                     OutlinedButton(
                         onClick = onOpenSettings,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .testTag("open_settings_button")
                     ) {
@@ -133,7 +137,10 @@ fun PermissionCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(text = stringResource(R.string.perm_btn_settings))
+                        Text(
+                            text = stringResource(R.string.perm_btn_settings),
+                            maxLines = 1
+                        )
                     }
                 }
             }

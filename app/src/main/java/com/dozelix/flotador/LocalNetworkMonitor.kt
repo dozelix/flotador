@@ -20,7 +20,10 @@ class LocalNetworkMonitor(context: Context) {
     private val _localWifiIp = MutableStateFlow(resolveCurrentWifiIpv4())
     val localWifiIp: StateFlow<String?> = _localWifiIp.asStateFlow()
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
+    private val _isInternetAvailable = MutableStateFlow(checkInternetAvailable())
+    val isInternetAvailable: StateFlow<Boolean> = _isInternetAvailable.asStateFlow()
+
+    private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             _localWifiIp.value = resolveCurrentWifiIpv4()
         }
@@ -34,22 +37,53 @@ class LocalNetworkMonitor(context: Context) {
         }
     }
 
+    private val internetCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            _isInternetAvailable.value = checkInternetAvailable()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            _isInternetAvailable.value = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+
+        override fun onLost(network: Network) {
+            _isInternetAvailable.value = checkInternetAvailable()
+        }
+    }
+
     fun start() {
         _localWifiIp.value = resolveCurrentWifiIpv4()
-        val request = NetworkRequest.Builder()
+        _isInternetAvailable.value = checkInternetAvailable()
+
+        val wifiRequest = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .build()
         try {
-            connectivityManager.registerNetworkCallback(request, callback)
+            connectivityManager.registerNetworkCallback(wifiRequest, wifiCallback)
+        } catch (_: Exception) {
+        }
+
+        try {
+            connectivityManager.registerDefaultNetworkCallback(internetCallback)
         } catch (_: Exception) {
         }
     }
 
     fun stop() {
         try {
-            connectivityManager.unregisterNetworkCallback(callback)
+            connectivityManager.unregisterNetworkCallback(wifiCallback)
         } catch (_: Exception) {
         }
+        try {
+            connectivityManager.unregisterNetworkCallback(internetCallback)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun checkInternetAvailable(): Boolean {
+        val active = connectivityManager.activeNetwork ?: return false
+        val caps = connectivityManager.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun resolveCurrentWifiIpv4(): String? {
@@ -62,7 +96,6 @@ class LocalNetworkMonitor(context: Context) {
             }
         }
 
-        // Fallback via NetworkInterface for wlan interfaces
         return try {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
             interfaces.toList()

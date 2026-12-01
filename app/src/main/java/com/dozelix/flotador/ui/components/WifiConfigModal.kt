@@ -1,10 +1,12 @@
 package com.dozelix.flotador.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -13,17 +15,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dozelix.flotador.R
 import com.dozelix.flotador.data.LocalWifiConfig
@@ -58,9 +67,15 @@ fun WifiConfigModal(
     serverListening: Boolean,
     serverError: String?,
     connectedClientIp: String?,
-    onSaveConfig: (ssid: String, hostOverride: String, useCustomHost: Boolean, port: Int) -> Unit,
+    onSaveConfig: (
+        ssid: String,
+        hostOverride: String,
+        useCustomHost: Boolean,
+        port: Int,
+        hmacSecret: String
+    ) -> Unit,
     onResetPreset: () -> Unit,
-    onCopyIp: (String) -> Unit,
+    onCopyText: (label: String, text: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -70,17 +85,45 @@ fun WifiConfigModal(
     var hostInput by remember(wifiConfig) { mutableStateOf(wifiConfig.hostOverride) }
     var useCustomHost by remember(wifiConfig) { mutableStateOf(wifiConfig.useCustomHost) }
     var portInput by remember(wifiConfig) { mutableStateOf(wifiConfig.port.toString()) }
-    var portError by remember { mutableStateOf(false) }
-    var copiedRecently by remember { mutableStateOf(false) }
+    var hmacInput by remember(wifiConfig) { mutableStateOf(wifiConfig.hmacSecret) }
+    var secretVisible by remember { mutableStateOf(false) }
 
-    LaunchedEffect(copiedRecently) {
-        if (copiedRecently) {
+    var portError by remember { mutableStateOf(false) }
+    var hmacError by remember { mutableStateOf(false) }
+    var copiedIpRecently by remember { mutableStateOf(false) }
+    var copiedTokenRecently by remember { mutableStateOf(false) }
+    var resetFeedbackVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedIpRecently) {
+        if (copiedIpRecently) {
             delay(2_000L)
-            copiedRecently = false
+            copiedIpRecently = false
         }
     }
 
-    val effectiveIp = if (useCustomHost) hostInput.trim().ifBlank { null } else detectedWifiIp
+    LaunchedEffect(copiedTokenRecently) {
+        if (copiedTokenRecently) {
+            delay(2_000L)
+            copiedTokenRecently = false
+        }
+    }
+
+    LaunchedEffect(resetFeedbackVisible) {
+        if (resetFeedbackVisible) {
+            delay(2_200L)
+            resetFeedbackVisible = false
+        }
+    }
+
+    val effectiveIp = when {
+        useCustomHost -> hostInput.trim().ifBlank { LocalWifiConfig.DEFAULT_HOST }
+        detectedWifiIp != null -> detectedWifiIp
+        else -> wifiConfig.hostOverride
+    }
+    val hostCaption = when {
+        useCustomHost || detectedWifiIp != null -> effectiveIp
+        else -> "$effectiveIp (${stringResource(R.string.network_no_wifi)})"
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -93,7 +136,8 @@ fun WifiConfigModal(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .imePadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -107,9 +151,9 @@ fun WifiConfigModal(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = if (effectiveIp != null) Icons.Rounded.Router else Icons.Rounded.WifiOff,
+                        imageVector = if (detectedWifiIp != null || useCustomHost) Icons.Rounded.Router else Icons.Rounded.WifiOff,
                         contentDescription = null,
-                        tint = if (effectiveIp != null) MaterialTheme.colorScheme.primary else statusColors.warning,
+                        tint = if (detectedWifiIp != null || useCustomHost) MaterialTheme.colorScheme.primary else statusColors.warning,
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
@@ -118,6 +162,8 @@ fun WifiConfigModal(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+
+                Spacer(Modifier.width(8.dp))
 
                 Surface(
                     shape = MaterialTheme.shapes.extraSmall,
@@ -158,35 +204,34 @@ fun WifiConfigModal(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = effectiveIp ?: stringResource(R.string.network_no_wifi),
+                            text = hostCaption,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
-                    if (effectiveIp != null) {
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = {
-                                onCopyIp(effectiveIp)
-                                copiedRecently = true
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("copy_ip_button")
-                        ) {
-                            Icon(
-                                imageVector = if (copiedRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                contentDescription = stringResource(R.string.network_copy_ip),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(
-                                    if (copiedRecently) R.string.network_copied else R.string.network_copy_ip
-                                )
-                            )
-                        }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            onCopyText("STATION_HOST", effectiveIp)
+                            copiedIpRecently = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("copy_ip_button")
+                    ) {
+                        Icon(
+                            imageVector = if (copiedIpRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = stringResource(R.string.network_copy_ip),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (copiedIpRecently) R.string.network_copied else R.string.network_copy_ip
+                            ),
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -214,10 +259,105 @@ fun WifiConfigModal(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
+            // Token HMAC-SHA256 protegido con Android Keystore
+            OutlinedTextField(
+                value = hmacInput,
+                onValueChange = {
+                    hmacInput = it.take(64)
+                    hmacError = false
+                },
+                label = { Text(stringResource(R.string.network_hmac_label)) },
+                placeholder = { Text(stringResource(R.string.network_hmac_placeholder)) },
+                isError = hmacError,
+                supportingText = {
+                    Text(
+                        text = stringResource(
+                            if (hmacError) R.string.network_hmac_error else R.string.network_keystore_note
+                        )
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = {
+                    IconButton(onClick = { secretVisible = !secretVisible }) {
+                        Icon(
+                            imageVector = if (secretVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = null
+                        )
+                    }
+                },
+                visualTransformation = if (secretVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hmac_secret_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        hmacInput = LocalWifiConfig.generateSecureSecret()
+                        hmacError = false
+                        secretVisible = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("generate_hmac_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.network_hmac_generate),
+                        maxLines = 1
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (hmacInput.isNotBlank()) {
+                            onCopyText("HMAC_SHARED_SECRET", hmacInput.trim())
+                            copiedTokenRecently = true
+                        }
+                    },
+                    enabled = hmacInput.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("copy_hmac_button")
+                ) {
+                    Icon(
+                        imageVector = if (copiedTokenRecently) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (copiedTokenRecently) R.string.network_copied else R.string.network_hmac_copy
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = ssidInput,
                 onValueChange = { ssidInput = it.take(32) },
                 label = { Text(stringResource(R.string.network_ssid_label)) },
+                placeholder = { Text(stringResource(R.string.network_ssid_placeholder)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -232,8 +372,10 @@ fun WifiConfigModal(
                 Text(
                     text = stringResource(R.string.network_custom_host_toggle),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = useCustomHost,
                     onCheckedChange = { useCustomHost = it },
@@ -241,7 +383,7 @@ fun WifiConfigModal(
                 )
             }
 
-            if (useCustomHost) {
+            AnimatedVisibility(visible = useCustomHost) {
                 OutlinedTextField(
                     value = hostInput,
                     onValueChange = { hostInput = it.take(45) },
@@ -271,20 +413,59 @@ fun WifiConfigModal(
                     .testTag("wifi_port_input")
             )
 
-            Row(
+            AnimatedVisibility(visible = resetFeedbackVisible) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = statusColors.okContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.wifi_config_reset_done),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColors.ok,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    onClick = {
+                        val parsedPort = portInput.toIntOrNull()
+                        val portValid = parsedPort != null && parsedPort in 1024..65535
+                        val secretValid = hmacInput.isBlank() || LocalWifiConfig.isStrongSecret(hmacInput)
+                        if (!portValid) portError = true
+                        if (!secretValid) hmacError = true
+                        if (portValid && secretValid) {
+                            onSaveConfig(ssidInput, hostInput, useCustomHost, parsedPort!!, hmacInput)
+                            onDismiss()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("save_wifi_config_button")
+                ) {
+                    Text(text = stringResource(R.string.wifi_config_save), maxLines = 1)
+                }
+
                 OutlinedButton(
                     onClick = {
                         onResetPreset()
-                        ssidInput = LocalWifiConfig.DEFAULT_SSID
+                        ssidInput = ""
                         hostInput = LocalWifiConfig.DEFAULT_HOST
                         useCustomHost = false
                         portInput = LocalWifiConfig.DEFAULT_PORT.toString()
+                        hmacInput = ""
                         portError = false
+                        hmacError = false
+                        resetFeedbackVisible = true
                     },
                     modifier = Modifier
+                        .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                         .testTag("reset_wifi_config_button")
                 ) {
@@ -294,25 +475,7 @@ fun WifiConfigModal(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.wifi_config_reset))
-                }
-
-                Button(
-                    onClick = {
-                        val parsedPort = portInput.toIntOrNull()
-                        if (parsedPort == null || parsedPort !in 1024..65535) {
-                            portError = true
-                        } else {
-                            onSaveConfig(ssidInput, hostInput, useCustomHost, parsedPort)
-                            onDismiss()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("save_wifi_config_button")
-                ) {
-                    Text(text = stringResource(R.string.wifi_config_save))
+                    Text(text = stringResource(R.string.wifi_config_reset), maxLines = 1)
                 }
             }
         }

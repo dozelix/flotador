@@ -130,7 +130,7 @@ class UserTankRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
-            require(level == "OK" || level == "SECO") { "Invalid level: $level" }
+            require(level in ALLOWED_LEVELS) { "Invalid level: $level" }
 
             db.collection("users").document(uid).update(
                 mapOf(
@@ -146,5 +146,9 @@ class UserTankRepository(
             handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
+    }
+
+    companion object {
+        private val ALLOWED_LEVELS = setOf("LLENO", "MEDIO", "OK", "SECO", "FALLA")
     }
 }

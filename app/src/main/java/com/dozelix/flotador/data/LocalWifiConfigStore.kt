@@ -2,17 +2,53 @@ package com.dozelix.flotador.data
 
 import android.content.Context
 import com.dozelix.flotador.NivelServer
+import org.json.JSONObject
+import java.security.SecureRandom
 
 data class LocalWifiConfig(
-    val ssid: String = DEFAULT_SSID,
+    val ssid: String = "",
     val hostOverride: String = DEFAULT_HOST,
     val useCustomHost: Boolean = false,
-    val port: Int = NivelServer.DEFAULT_PORT
+    val port: Int = DEFAULT_PORT,
+    val hmacSecret: String = ""
 ) {
+    val hasValidHmacSecret: Boolean
+        get() = isStrongSecret(hmacSecret)
+
     companion object {
-        const val DEFAULT_SSID = "TU_RED"
         const val DEFAULT_HOST = "192.168.1.50"
         const val DEFAULT_PORT = NivelServer.DEFAULT_PORT
+        const val MIN_SECRET_LENGTH = 12
+
+        private val FORBIDDEN_DEFAULTS = setOf(
+            "1234",
+            "0000",
+            "123456",
+            "12345678",
+            "password",
+            "admin",
+            "flotador",
+            "tu_clave",
+            "tu_red"
+        )
+
+        fun isStrongSecret(candidate: String): Boolean {
+            val clean = candidate.trim()
+            if (clean.length < MIN_SECRET_LENGTH) return false
+            if (clean.lowercase() in FORBIDDEN_DEFAULTS) return false
+            if (clean.toSet().size < 4) return false
+            return true
+        }
+
+        fun generateSecureSecret(): String {
+            val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_"
+            val rng = SecureRandom()
+            return buildString(24) {
+                repeat(24) {
+                    append(alphabet[rng.nextInt(alphabet.length)])
+                }
+            }
+        }
     }
 }
 
@@ -23,31 +59,46 @@ class LocalWifiConfigStore(context: Context) {
     )
 
     fun load(): LocalWifiConfig {
-        val ssid = prefs.getString(KEY_SSID, LocalWifiConfig.DEFAULT_SSID)
-            ?.ifBlank { LocalWifiConfig.DEFAULT_SSID }
-            ?: LocalWifiConfig.DEFAULT_SSID
-        val hostOverride = prefs.getString(KEY_HOST_OVERRIDE, LocalWifiConfig.DEFAULT_HOST)
-            ?.ifBlank { LocalWifiConfig.DEFAULT_HOST }
-            ?: LocalWifiConfig.DEFAULT_HOST
-        val useCustomHost = prefs.getBoolean(KEY_USE_CUSTOM_HOST, false)
-        val port = prefs.getInt(KEY_PORT, LocalWifiConfig.DEFAULT_PORT)
-            .takeIf { it in 1024..65535 }
-            ?: LocalWifiConfig.DEFAULT_PORT
-        return LocalWifiConfig(
-            ssid = ssid,
-            hostOverride = hostOverride,
-            useCustomHost = useCustomHost,
-            port = port
-        )
+        val encrypted = prefs.getString(KEY_ENCRYPTED_BLOB, null)
+        if (!encrypted.isNullOrBlank()) {
+            val decrypted = KeystoreCrypto.decrypt(encrypted)
+            if (!decrypted.isNullOrBlank()) {
+                try {
+                    val json = JSONObject(decrypted)
+                    return LocalWifiConfig(
+                        ssid = json.optString("ssid", ""),
+                        hostOverride = json.optString("hostOverride", LocalWifiConfig.DEFAULT_HOST)
+                            .ifBlank { LocalWifiConfig.DEFAULT_HOST },
+                        useCustomHost = json.optBoolean("useCustomHost", false),
+                        port = json.optInt("port", LocalWifiConfig.DEFAULT_PORT)
+                            .takeIf { it in 1024..65535 } ?: LocalWifiConfig.DEFAULT_PORT,
+                        hmacSecret = json.optString("hmacSecret", "")
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return LocalWifiConfig()
     }
 
     fun save(config: LocalWifiConfig) {
-        prefs.edit()
-            .putString(KEY_SSID, config.ssid.trim().ifBlank { LocalWifiConfig.DEFAULT_SSID })
-            .putString(KEY_HOST_OVERRIDE, config.hostOverride.trim().ifBlank { LocalWifiConfig.DEFAULT_HOST })
-            .putBoolean(KEY_USE_CUSTOM_HOST, config.useCustomHost)
-            .putInt(KEY_PORT, config.port.coerceIn(1024, 65535))
-            .apply()
+        val sanitized = LocalWifiConfig(
+            ssid = config.ssid.trim(),
+            hostOverride = config.hostOverride.trim().ifBlank { LocalWifiConfig.DEFAULT_HOST },
+            useCustomHost = config.useCustomHost,
+            port = config.port.coerceIn(1024, 65535),
+            hmacSecret = config.hmacSecret.trim()
+        )
+        val payload = JSONObject().apply {
+            put("ssid", sanitized.ssid)
+            put("hostOverride", sanitized.hostOverride)
+            put("useCustomHost", sanitized.useCustomHost)
+            put("port", sanitized.port)
+            put("hmacSecret", sanitized.hmacSecret)
+        }.toString()
+
+        val encrypted = KeystoreCrypto.encrypt(payload)
+        prefs.edit().putString(KEY_ENCRYPTED_BLOB, encrypted).apply()
     }
 
     fun reset(): LocalWifiConfig {
@@ -57,10 +108,7 @@ class LocalWifiConfigStore(context: Context) {
     }
 
     private companion object {
-        const val PREFS_NAME = "flotador_wifi_prefs"
-        const val KEY_SSID = "ssid"
-        const val KEY_HOST_OVERRIDE = "host_override"
-        const val KEY_USE_CUSTOM_HOST = "use_custom_host"
-        const val KEY_PORT = "port"
+        const val PREFS_NAME = "flotador_keystore_wifi_prefs"
+        const val KEY_ENCRYPTED_BLOB = "encrypted_config_v1"
     }
 }

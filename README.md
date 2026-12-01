@@ -1,0 +1,204 @@
+# Flotador — Monitor IoT Dual de Nivel de Estanque
+
+Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 DevKit V1** con dos flotadores magnéticos (superior e inferior) y una aplicación Android (**Kotlin + Jetpack Compose**) con comunicación JSON bidireccional autenticada por **HMAC-SHA256**, almacenamiento temporal sin conexión en **Room (SQLite)** y **LittleFS**, cifrado de secretos en **Android Keystore** y respaldo en **Cloud Firestore**.
+
+---
+
+## 1. Datos del proyecto
+
+| | |
+|---|---|
+| Integrantes | Dupla ES3 — completar nombres completos antes de la entrega en GitHub |
+| Sección | TI3042 — completar sección antes de la entrega |
+| Problema que resuelve | Evita que un estanque de agua se quede en seco o rebalse sin aviso oportuno, permitiendo conocer su estado en tiempo real y conservar historial incluso ante cortes de Wi-Fi o internet. |
+| Qué hace el sistema | Mide dos niveles discretos mediante dos flotadores magnéticos (`LLENO`, `MEDIO`, `SECO`, `FALLA`), envía telemetría JSON periódica cada 5 s y recibe órdenes remotas de configuración y prueba sobre el LED integrado con validación y acuse `ACK`/`ERR`. |
+| Placa | ESP32 DevKit V1 (`ESP-WROOM-32`, placa Arduino IDE `ESP32 Dev Module`) |
+| Sensores | 2 × flotador magnético con rosca 10 mm e interruptor reed normal-abierto de 2 hilos (`GPIO 4` superior y `GPIO 5` inferior) |
+| Actuadores | LED integrado de placa en `GPIO 2` (modos remotos `AUTO`, `ON` y `OFF` para diagnóstico visual y alarma) |
+| Enlace | Wi-Fi local IEEE 802.11 b/g/n (`ServerSocket` TCP en puerto `44820` en la app; ESP32 como cliente TCP) |
+| Quién hizo qué | Completar distribución de tareas entre Integrante 1 (firmware/hardware) e Integrante 2 (app Android/Firebase/documentación) antes de la entrega |
+
+---
+
+## 2. Esquema de conexiones
+
+![Esquema de conexiones ESP32 DevKit V1 y dos flotadores](docs/esquema-arduino.svg)
+
+| Pin ESP32 | Componente | Observación |
+|---|---|---|
+| `GPIO 4` + `GND` | Flotador magnético superior (rosca 10 mm, 2 hilos) | Configurado como `INPUT_PULLUP` (~45 kΩ interno a 3,3 V). `LOW` = agua presente en tope máximo (`arriba = true`). |
+| `GPIO 5` + `GND` | Flotador magnético inferior (rosca 10 mm, 2 hilos) | Configurado como `INPUT_PULLUP` (~45 kΩ interno a 3,3 V). `LOW` = agua mínima presente (`abajo = true`); `HIGH` = nivel `SECO`. |
+| `GPIO 2` | LED integrado en ESP32 DevKit V1 | Salida digital (`OUTPUT`) con resistencia limitadora de placa (~1 kΩ). Controlado por comando `SET_LED` (`AUTO` / `ON` / `OFF`). |
+| `VIN / Micro-USB` + `GND` | Fuente USB fija de 5 V (`>= 1 A`) | Alimentación regulada a 3,3 V mediante AMS1117 integrado en la placa. Sin batería externa. |
+
+### Lógica combinada de los dos flotadores
+
+| Flotador superior (`GPIO 4`) | Flotador inferior (`GPIO 5`) | Estado reportado | Significado operativo |
+|---|---|---|---|
+| Cerrado a `GND` (`true`) | Cerrado a `GND` (`true`) | `LLENO` | Nivel máximo alcanzado |
+| Abierto (`false`) | Cerrado a `GND` (`true`) | `MEDIO` | Nivel operativo normal entre ambos sensores |
+| Abierto (`false`) | Abierto (`false`) | `SECO` | Estanque bajo nivel mínimo; dispara alerta visual y notificación |
+| Cerrado a `GND` (`true`) | Abierto (`false`) | `FALLA` | Lectura físicamente inconsistente; advierte revisión mecánica o de cableado |
+
+---
+
+## 3. Protocolo de comunicación
+
+**Formato de trama:** Objeto JSON en una sola línea con inicio explícito `{` y cierre explícito `}\n` (codificación UTF-8), autenticado con firma `hmac` SHA-256 en hexadecimal (64 caracteres).
+**Largo máximo:** `512` bytes por línea en recepción (`MAX_RX_LINE_LEN` en `firmware/flotador.ino`).
+**Qué pasa con una trama incompleta o corrupta:** Si supera `512` bytes, carece de llaves de apertura/cierre `{...}`, falla el parseo JSON, no trae los campos obligatorios o falla la verificación HMAC en tiempo constante, la trama se descarta de inmediato sin accionar pines y, cuando corresponde en canal TCP, el firmware responde `{"type":"ERR",...}`.
+
+| Dirección | Comando / Trama | Parámetros | Rango válido | Respuesta |
+|---|---|---|---|---|
+| App → ESP32 | `SET_LED` | `value` (`String`) | `"AUTO"`, `"ON"`, `"OFF"` | `ACK` (`LED=AUTO\|ON\|OFF`) o `ERR` (`INVALID_VALUE`) |
+| App → ESP32 | `SET_INTERVAL` | `value` (`Int` en ms) | `1000` a `60000` (defecto `5000`) | `ACK` (`INTERVAL_MS=<n>`) o `ERR` (`OUT_OF_RANGE`) |
+| App → ESP32 | `PING` | `value` (`String`) | Texto libre (p. ej. `"CHECK"`) | `ACK` (`PONG`) |
+| App → ESP32 | Cualquier comando no definido | `value` libre | No aplica | `ERR` (`UNKNOWN_CMD`), no acciona ningún pin |
+| ESP32 → App | `TELEMETRY` | `seq`, `nivel`, `arriba`, `abajo`, `led`, `intervalMs`, `buffered`, `uptimeMs`, `hmac` | `nivel` en `{LLENO, MEDIO, SECO, FALLA}`, `intervalMs` en `1000..60000` | La app valida HMAC, actualiza indicador en vivo con hora exacta y persiste en Room |
+
+**Códigos de error:**
+- En firmware ESP32: `INVALID_FRAME`, `INVALID_HMAC`, `INVALID_VALUE`, `OUT_OF_RANGE`, `UNKNOWN_CMD`.
+- En app Android (`ProtocolCodec.kt`): `MALFORMED_BOUNDARY`, `INVALID_JSON`, `MISSING_TYPE_OR_HMAC`, `SECRET_NOT_CONFIGURED`, `UNKNOWN_TYPE`, `MISSING_FIELDS`, `INVALID_SEQ`, `INVALID_LED`, `INVALID_UPTIME`, `INCONSISTENT_LEVEL`, `INVALID_HMAC`, `INVALID_ACK_FIELDS`, `INVALID_ERR_FIELDS`.
+
+### Ejemplos de tramas reales
+
+- **Telemetría periódica (`ESP32 → App`, cada 5000 ms):**
+  `{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":5000,"buffered":false,"uptimeMs":18400,"hmac":"<64-hex>"}`
+- **Orden firmada (`App → ESP32`):**
+  `{"type":"CMD","seq":101,"cmd":"SET_LED","value":"ON","hmac":"<64-hex>"}`
+- **Acuse positivo (`ESP32 → App`):**
+  `{"type":"ACK","seq":101,"cmd":"SET_LED","detail":"LED=ON","uptimeMs":19120,"hmac":"<64-hex>"}`
+- **Rechazo por validación (`ESP32 → App`):**
+  `{"type":"ERR","seq":102,"cmd":"SET_INTERVAL","reason":"OUT_OF_RANGE","uptimeMs":19450,"hmac":"<64-hex>"}`
+
+---
+
+## 4. Seguridad
+
+| # | Control | Cómo está aplicado (archivo/línea) | Cómo lo comprobaron |
+|---|---|---|---|
+| 1 | Cifrado hardware-backed de secretos locales con **Android Keystore (AES-256-GCM)** + identidad **Google Sign-In / Firestore Zero-Trust** | `app/src/main/java/com/dozelix/flotador/data/KeystoreCrypto.kt` (líneas 13–63), `LocalWifiConfigStore.kt` (líneas 61–102), `MainActivity.kt` (`CredentialManager`) y `firestore.rules` (líneas 19–108). | Verificado en pruebas automatizadas contra emulador Firestore (`firestore.test.js`: 4/4 suites aprobadas rechazando accesos de otro `uid`, campos extra y enumeraciones inválidas) y compilación en Android. |
+| 2 | Autenticación e integridad **HMAC-SHA256** por trama TCP + rechazo estricto de credenciales débiles o de fábrica | `app/src/main/java/com/dozelix/flotador/data/ProtocolCodec.kt` (líneas 46–63, 151–211), `LocalWifiConfigStore.kt` (líneas 21–41) y `firmware/flotador.ino` (líneas 74–126, 422–429, 527–531). | Probado con pruebas unitarias JVM en `ProtocolAndSecurityTest.kt` (`gradle :app:testDebugUnitTest` exitoso: acepta tramas con firma válida y descarta tramas manipuladas, truncadas o con claves débiles como `"1234"`). |
+
+**Qué quedaría expuesto sin estos controles:** Sin la firma HMAC-SHA256 ni el bloqueo de claves por defecto, cualquier dispositivo conectado a la misma red Wi-Fi podría enviar paquetes JSON falsificados al puerto `44820` para engañar al operador con falsas alarmas `SECO`/`LLENO`, o enviar comandos `SET_LED` / `SET_INTERVAL` directamente al ESP32. Sin aislamiento por `uid` en Firestore ni cifrado en Keystore, otros usuarios autenticados o procesos con lectura de preferencias podrían leer o alterar el historial remoto y extraer el secreto compartido del teléfono.
+
+**Manejo de credenciales:** El firmware exige compilar con `firmware/secrets.h` (directiva `#if __has_include("secrets.h")`, error de compilación si falta) e incluye `firmware/secrets.h.example` con marcadores falsos no operativos. Tanto `firmware/secrets.h`, `secrets.h`, `.env`, `*.keystore` como `google-services.json` están excluidos explícitamente en `.gitignore`. En el código no existen claves por defecto (`"1234"`, `"0000"`, `"password"`, `"TU_CLAVE"`) ni contraseñas Wi-Fi quemadas; tanto la app como el ESP32 bloquean tokens menores a 12 caracteres.
+
+**Alineación con ISO 27000:**
+- **Mínimo privilegio:** las reglas de Firestore otorgan acceso exclusivamente al dueño (`request.auth.uid == userId`), prohíben `allow list` global en `/users/{userId}` y restringen las actualizaciones al perfil o al sello `syncedAt` en reintentos idempotentes. En Android solo se declaran permisos mínimos de red local y notificaciones en Android 13+.
+- **Superficie de ataque reducida:** no se expone ningún servidor HTTP ni puerto abierto hacia internet; el ESP32 actúa como cliente saliente hacia el teléfono en LAN y descarta cualquier paquete mayor a 512 bytes o sin firma válida antes de interpretar comandos.
+
+---
+
+## 5. Datos personales
+
+| Dato | ¿Viaja por el enlace? | ¿Se guarda? ¿Dónde? | Cómo se protege |
+|---|---|---|---|
+| Identificador `uid`, nombre visible de perfil y nombre del estanque | No viaja por el TCP local del ESP32; solo hacia Cloud Firestore | Sí, en Firebase Authentication y Cloud Firestore (`/users/{uid}`) | Tránsito cifrado HTTPS/TLS de Firebase y reglas de seguridad estrictas por `uid` (`firestore.rules`). |
+| Secreto compartido HMAC (`hmacSecret`) y configuración Wi-Fi local | No viaja en texto plano; solo se usa localmente para firmar/verificar | Sí, cifrado en disco del teléfono (`SharedPreferences`) y en `secrets.h` compilado del ESP32 | Cifrado en Android Keystore (`AES-256-GCM / NoPadding`, alias `flotador_secure_prefs_aes_key`); `secrets.h` ignorado en Git. |
+| Lecturas técnicas del estanque (`nivel`, `arriba`, `abajo`, `seq`, hora) | Sí, como JSON por TCP Wi-Fi local (sin nombre ni correo ni ubicación) | Sí, en buffer temporal Room (`flotador_offline.db`), LittleFS del ESP32 (`/queue.jsonl`) y `/users/{uid}/readings` | Separadas de PII en el enlace LAN; autenticadas con HMAC-SHA256 en LAN y protegidas por TLS + `uid` al subir a Firestore. |
+
+---
+
+## 6. Reconexión y plan de contingencia
+
+**Reconexión automática en la app:** El `ServerSocket` TCP permanece escuchando de forma continua en `Dispatchers.IO` (`NivelServer.kt`); cuando el ESP32 cae y vuelve a conectarse, la app acepta el nuevo socket y reanuda lecturas en vivo sin reiniciar la aplicación. Para subir las lecturas pendientes desde Room hacia Cloud Firestore ante cortes de internet, la app aplica espera inicial de `1 s` que crece `×2` (`1 s → 2 s → 4 s → 8 s → 16 s`) hasta un tope de `30 s`, reiniciando a `1 s` al completar una sincronización exitosa. En el ESP32, la reconexión Wi-Fi y TCP usa exactamente el mismo esquema no bloqueante (`1 s → 2 s → 4 s → 8 s → 16 s → tope 30 s`, reiniciando a `1 s` al reconectar).
+
+**Estados visibles en la pantalla:** `ESPERANDO` (servidor activo aguardando primer paquete), `LLENO`, `MEDIO`, `SECO` (con alerta visual y notificación local), `FALLA` (inconsistencia mecánica de sensores) y `SIN_SENAL` (aviso de enlace perdido con contador de espera y último estado conocido preservado).
+
+**Plan de contingencia:**
+
+| Falla | Qué detecta el sistema y cómo | Qué hace | Cómo se recupera |
+|---|---|---|---|
+| Se pierde el enlace app–ESP32 (Wi-Fi caído o desconexión en caliente) | App captura `IOException`/`SocketException`/`EOF` en lectura o envío (`NivelServer.kt`) y aplica timeout dinámico (`max(12 s, 2 × intervalo + 3 s)`). ESP32 detecta `!cliente.connected()`. | La app nunca sufre crash; muestra `SIN_SENAL` conservando última lectura y hora. El ESP32 pasa LED en modo `AUTO` a parpadeo lento y comienza a encolar en LittleFS. | El ESP32 reintenta Wi-Fi/TCP con backoff `1..30 s`; al reconectar vacía `/queue.jsonl` con bandera `buffered=true` sin reiniciar la app. |
+| El ESP32 se apaga o reinicia | Timeout de telemetría en app (`SIN_SENAL`) y cierre del socket TCP. | App avisa pérdida de señal al usuario sin perder historial previo en Room. Al volver energía, el ESP32 lee NVS (`interval_ms`, `led_mode`) y restaura el estado del LED. | Al reconectar Wi-Fi y TCP, reanuda telemetría en vivo y drena cualquier lectura pendiente en LittleFS. |
+| La app se cierra o se cae | El sistema operativo cierra el `ServerSocket` (`cliente.connected() == false` en ESP32). | Las lecturas ya recibidas permanecen intactas en `flotador_offline.db` (Room). El ESP32 almacena lecturas locales en flash sin bloquear la supervisión. | Al reabrir la app, el usuario ve inmediatamente el historial local Room y el ESP32 vacía sus lecturas acumuladas al reconectar. |
+| Sensor entrega datos inválidos o inconsistentes (`arriba=true` y `abajo=false`) | Firmware y `ProtocolCodec.kt` evalúan la combinación lógica de ambos pines (`GPIO 4` y `GPIO 5`). | Se clasifica explícitamente como `FALLA`, enciende LED en modo `AUTO` y muestra banner ámbar de revisión en la pantalla principal. | Al destrabar o corregir el flotador inferior, el siguiente ciclo de 5 s restablece `LLENO`, `MEDIO` o `SECO`. |
+| Pérdida de internet en el teléfono con Wi-Fi local operativo | `LocalNetworkMonitor` (`NetworkCapabilities.NET_CAPABILITY_VALIDATED`) detecta falta de salida a internet. | La app sigue operando 100 % en LAN con el ESP32 y acumula todas las lecturas en Room con `synced = 0`. | `MonitorViewModel` ejecuta `syncPendingReadings()` con clave `dedupKey` y backoff `1..30 s` apenas retorna internet. |
+
+**Estado seguro del actuador:** El único actuador del sistema es el LED indicador de diagnóstico en `GPIO 2` (sin bomba ni relé de potencia). Ante falla crítica (`SECO` o `FALLA`) en modo `AUTO`, permanece encendido fijo como señal de advertencia local; ante pérdida de enlace TCP con nivel normal, parpadea lentamente para indicar desconexión, y al reiniciar retoma el modo persistido en NVS (`AUTO` por defecto).
+
+---
+
+## 7. Almacenamiento temporal sin conexión
+
+**En la app (Room/SQLite):** Cada lectura validada por HMAC se inserta inmediatamente en la base local `flotador_offline.db` (tabla `readings`, entidad `ReadingEntity`) con marca `synced = false (0)` y una clave única `dedupKey` (`rd_<seq>_<uptimeMs>` con índice `unique = true` e inserción `OnConflictStrategy.IGNORE`). Cada comando enviado y su posterior `ACK`/`ERR` se guardan en `command_logs`. Al haber conectividad validada a internet y sesión iniciada, `TelemetrySyncRepository` protege la subida mediante un `Mutex` y escribe en Cloud Firestore bajo `/users/{uid}/readings/{dedupKey}` usando `.set()` idempotente (si ocurre una caída a mitad de transferencia y se reintenta, sobrescribe el mismo documento sin duplicar registros) y luego marca `synced = true (1)` en Room conservando hasta 200 registros recientes locales.
+
+**En el ESP32 (flash):**
+
+| Dato | Valor |
+|---|---|
+| Mecanismo | `LittleFS` (`/queue.jsonl` para cola de lecturas sin enlace) y `Preferences` / NVS (para `interval_ms` y `led_mode`) |
+| Tamaño de cada lectura | `~32 a 45 bytes` en línea compacta delimitada por `\|` (`seq\|nivel\|arriba\|abajo\|led\|intervalMs\|uptimeMs\n`) |
+| Espacio asignado | Partición `LittleFS` estándar de `~1,5 MB` (en ESP32 de 4 MB Flash); archivo lógico acotado a `~5,4 KB` |
+| Lecturas que caben | `120` lecturas (`MAX_BUFFERED_RECORDS = 120`) |
+| Qué pasa cuando se llena | Opera como buffer circular FIFO: al alcanzar 120 registros descarta la mitad más antigua (60 registros) y conserva los 60 más recientes más el nuevo registro |
+| Cómo se protege la flash del desgaste | Durante una desconexión **no escribe cada 5 s**: solo escribe en flash cuando cambia el estado (`LLENO`/`MEDIO`/`SECO`/`FALLA`) o como máximo cada `30 s` (`OFFLINE_FLASH_MIN_PERIOD_MS`), reduciendo en más de 6× las escrituras y evitando reescribir el archivo en cada ciclo |
+| Cómo se vacía al reconectar | Cuando `cliente.connected()` vuelve a ser `true`, `drainFlashBufferChunk()` envía lotes no bloqueantes de hasta 3 registros por iteración marcados con `"buffered":true` y elimina `/queue.jsonl` al completar la cola |
+
+---
+
+## 8. Consumo de energía
+
+**Alimentación del prototipo:** Fuente USB regulada fija de `5 V` (`>= 1 A`, red domiciliaria). No utiliza batería externa ni powerbank.
+
+| Componente | Estado | Corriente (mA) | Fuente del dato | % del tiempo en ese estado | Corriente promedio (mA) |
+|---|---|---:|---|---:|---:|
+| ESP32-WROOM-32 | Activo Wi-Fi STA en escucha TCP (`RX`) | 95,00 | Espressif ESP32 Datasheet v4.3, Tabla 18 (Wi-Fi RX ~95 mA) | 98 % | 93,10 |
+| ESP32-WROOM-32 | Ráfaga Wi-Fi TX (telemetría cada 5 s / ACK) | 200,00 | Espressif ESP32 Datasheet v4.3, Tabla 18 (802.11n/b/g TX 190–240 mA) | 2 % | 4,00 |
+| 2 × Flotadores reed (`GPIO 4` y `GPIO 5`) | Cerrados a `GND` con `INPUT_PULLUP` (~45 kΩ a 3,3 V) | 0,15 | Espressif ESP32 Datasheet (3,3 V / 45 kΩ ≈ 0,073 mA por pin × 2) | 100 % | 0,15 |
+| LED integrado placa (`GPIO 2` + R 1 kΩ) | Encendido en modo `ON` o alarma `SECO`/`FALLA` | 2,00 | Esquemático ESP32 DevKit V1 ((3,3 V − 1,3 V) / 1 kΩ) | 10 % | 0,20 |
+| Regulador LDO AMS1117 + UART CP2102 | Conversión fija `5 V → 3,3 V` en reposo UART | 15,00 | AMS1117 Datasheet (~5 mA) + Silicon Labs CP2102 Datasheet (~10 mA) | 100 % | 15,00 |
+| **Total** | | | | | **112,45 mA** |
+
+**Autonomía estimada** = No aplica por alimentación fija con red `5 V` (solo como referencia teórica ante una batería LiPo hipotética de `3000 mAh`: `3000 × 0,8 ÷ 112,45 mA ≈ 21,3 horas` en modo escucha continua).
+
+**Consumo de la app en el móvil:** La app mantiene un `ServerSocket` pasivo en espera (`accept()` y `readLine()` bloqueantes en `Dispatchers.IO` sin sondeo activo/busy-wait), envía pings o comandos solo bajo acción del usuario, no fuerza la pantalla encendida (`WAKE_LOCK` desactivado) y sincroniza Firestore por eventos con retroceso exponencial (`1..30 s`) únicamente cuando hay lecturas pendientes e internet validado.
+
+**Decisiones para ahorrar energía:** Se eligió un período por defecto de `5000 ms` (configurable entre `1000` y `60000 ms`) en vez de ráfagas continuas de sub-segundo, evitando saturar la radio Wi-Fi del ESP32 y del teléfono. Las reintentos de red aplican backoff exponencial hasta `30 s` para no consumir radio buscando punto de acceso sin descanso durante cortes prolongados, y las escrituras a flash se espacian al menos `30 s` salvo cambio de nivel.
+
+**Si el proyecto no va a batería:** El estanque monitoreado se encuentra junto a una toma domiciliaria fija de energía, por lo que el nodo opera conectado de forma permanente a una fuente USB `5 V` sin batería. Se descartó `deep sleep` porque apagaría la pila Wi-Fi e impediría recibir comandos bidireccionales inmediatos (`SET_LED`, `SET_INTERVAL`, `PING`) y detectar en tiempo real la transición a `SECO` o `FALLA`.
+
+---
+
+## 9. Compatibilidad
+
+| | |
+|---|---|
+| `minSdk` | `26` (Android 8.0 Oreo) — requerido por `NotificationChannel` nativo, `java.time.Instant` y cifrado `AES/GCM/NoPadding` estable en `AndroidKeyStore`. |
+| `targetSdk` | `36` (Android 16) — cumple requisitos actuales de Jetpack Compose BOM `2026.05.01`, `CredentialManager` y permisos granulares de red/notificaciones (`NEARBY_WIFI_DEVICES`, `POST_NOTIFICATIONS`). |
+| Arquitecturas / ABIs | APK universal compilado para `arm64-v8a`, `armeabi-v7a`, `x86` y `x86_64` (sin código nativo C/C++ propio; SQLite/Room y Compose compatibles en todas las ABIs). |
+
+| Dispositivo | Android | Arquitectura | Resultado |
+|---|---|---|---|
+| Emulador Streaming Android Studio (Pixel API 36) | Android 16 (API 36) | `x86_64` | Compila, inicia sesión Google, levanta `ServerSocket :44820` y gestiona Room/Firestore correctamente. |
+| Dispositivo físico secundario (completar marca/modelo al validar APK) | Android 12–15 | `arm64-v8a` | Por verificar en prueba cruzada de la dupla antes de la demostración del 2-dic-2026. |
+
+---
+
+## 10. Cómo compilar y ejecutar
+
+**Firmware:**
+1. Instalar **Arduino IDE 2.x** y agregar el soporte de placas **esp32 by Espressif Systems** desde el Gestor de Tarjetas; seleccionar la placa **ESP32 Dev Module** y monitor serie a **115200 baudios**.
+2. Librerías requeridas (todas incluidas en el core `esp32 by Espressif`): `WiFi.h`, `WiFiClient.h`, `Preferences.h`, `LittleFS.h` y `mbedtls/md.h`.
+3. Copiar `firmware/secrets.h.example` a `firmware/secrets.h` (archivo excluido por `.gitignore`).
+4. Editar `firmware/secrets.h` completando `WIFI_SSID`, `WIFI_PASS`, `STATION_HOST` (IP local mostrada por la app en la tarjeta **Red :44820**) y `HMAC_SHARED_SECRET` (clave fuerte de al menos 12 caracteres, sin valores por defecto).
+5. Abrir `firmware/flotador.ino`, compilar y subir al ESP32 DevKit V1.
+
+**App:**
+1. Abrir la raíz del proyecto en **Android Studio** (compatible con AGP `9.0.1`, Kotlin `2.2.10`, JDK `17`) o ejecutar por consola `gradle :app:assembleDebug` (y `gradle :app:testDebugUnitTest` para pruebas unitarias).
+2. Configurar las credenciales de Firebase del proyecto (`app/google-services.json`, excluido en `.gitignore`) si se compila fuera de este entorno.
+3. El APK instalable se genera en `app/build/outputs/apk/debug/app-debug.apk` (y debe adjuntarse en la sección **Releases** del repositorio GitHub para la entrega).
+
+**Orden de arranque para la demostración:**
+1. Abrir la app Android en el teléfono conectado al Wi-Fi local, iniciar sesión con Google y abrir **Red :44820** para anotar la IP local del teléfono y guardar el `HMAC_SHARED_SECRET` compartido.
+2. Verificar que `firmware/secrets.h` tenga esa misma IP (`STATION_HOST`) y el mismo `HMAC_SHARED_SECRET`, y energizar el ESP32 por USB `5 V` (`115200 baudios`).
+3. Confirmar recepción automática de telemetría cada `5 s` con hora exacta, enviar un comando `SET_LED` válido (`ACK` con hora) y probar las 5 verificaciones en vivo: comando inexistente (`ERR UNKNOWN_CMD` sin accionar pines), valor fuera de rango (`SET_INTERVAL=999999` → `ERR OUT_OF_RANGE`), desconectar el cable USB del ESP32 (transición a `SIN_SENAL` sin crash), reconectar el USB (recuperación automática y drenado `Desde flash ESP32`) e inspección del historial con hora en el panel **Room**.
+
+---
+
+## 11. Qué no funcionó y qué mejoraríamos
+
+- El canal TCP en LAN no utiliza TLS mutuo (mTLS) debido a la complejidad de emitir y rotar certificados autofirmados dentro de un ESP32 en redes domésticas sin DNS fijo; se mitigó exigiendo firma **HMAC-SHA256** por mensaje y bloqueo de claves débiles, quedando como mejora futura implementar mTLS o Noise/ChaCha20-Poly1305 para cifrar también la visibilidad de los estados `LLENO`/`SECO` en tránsito local.
+- En esta nube de desarrollo no hay placa física ESP32 ni dispositivos Android físicos conectados por USB, por lo que el flasheo en hardware real y la prueba cruzada en un segundo teléfono físico (`arm64-v8a`) se completan localmente con la placa y teléfonos de la dupla antes de la defensa.
+- El descubrimiento actual de la IP del teléfono requiere actualizar `STATION_HOST` cuando cambia la IP asignada por el router DHCP; una mejora directa sería anunciar el servicio vía **mDNS (`NsdManager` en Android)** para evitar configuración manual de IP en el firmware.

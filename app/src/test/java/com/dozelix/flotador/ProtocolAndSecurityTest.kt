@@ -1,0 +1,84 @@
+package com.dozelix.flotador
+
+import com.dozelix.flotador.data.InboundParseOutcome
+import com.dozelix.flotador.data.LocalWifiConfig
+import com.dozelix.flotador.data.ParsedInboundFrame
+import com.dozelix.flotador.data.ProtocolCodec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProtocolAndSecurityTest {
+
+    private val testSecret = "Flotador_Test_Token_2026_Secure!"
+
+    @Test
+    fun rejectsFactoryAndWeakSecrets() {
+        assertFalse(LocalWifiConfig.isStrongSecret("1234"))
+        assertFalse(LocalWifiConfig.isStrongSecret("0000"))
+        assertFalse(LocalWifiConfig.isStrongSecret("123456"))
+        assertFalse(LocalWifiConfig.isStrongSecret("password"))
+        assertFalse(LocalWifiConfig.isStrongSecret("tu_clave"))
+        assertFalse(LocalWifiConfig.isStrongSecret("aaaaaaaaaaaa"))
+        assertFalse(LocalWifiConfig.isStrongSecret("short_123"))
+
+        assertTrue(LocalWifiConfig.isStrongSecret(testSecret))
+        assertTrue(LocalWifiConfig.isStrongSecret(LocalWifiConfig.generateSecureSecret()))
+    }
+
+    @Test
+    fun signedCommandFrameHasClearBoundariesAndValidHmac() {
+        val frame = ProtocolCodec.buildSignedCommandFrame(
+            seq = 101L,
+            cmd = "SET_LED",
+            value = "ON",
+            secret = testSecret
+        )
+        assertTrue(frame.startsWith("{"))
+        assertTrue(frame.endsWith("}\n"))
+        assertTrue(frame.contains("\"type\":\"CMD\""))
+        assertTrue(frame.contains("\"hmac\""))
+    }
+
+    @Test
+    fun parsesValidSignedTelemetryAckAndErrFrames() {
+        val telemetryHmac = ProtocolCodec.computeHmacHex(
+            "TELEMETRY|14|MEDIO|false|true|AUTO|5000|true|18400",
+            testSecret
+        )
+        val telemetryJson =
+            """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":5000,"buffered":true,"uptimeMs":18400,"hmac":"$telemetryHmac"}"""
+
+        val tOutcome = ProtocolCodec.parseInboundLine(telemetryJson, testSecret)
+        assertTrue(tOutcome is InboundParseOutcome.Valid)
+        val tFrame = (tOutcome as InboundParseOutcome.Valid).frame as ParsedInboundFrame.Telemetry
+        assertEquals("MEDIO", tFrame.nivel)
+        assertEquals(5000, tFrame.intervalMs)
+        assertTrue(tFrame.bufferedFromFlash)
+
+        val ackHmac = ProtocolCodec.computeHmacHex("ACK|101|SET_LED|LED=ON|19120", testSecret)
+        val ackJson = """{"type":"ACK","seq":101,"cmd":"SET_LED","detail":"LED=ON","uptimeMs":19120,"hmac":"$ackHmac"}"""
+        val aOutcome = ProtocolCodec.parseInboundLine(ackJson, testSecret)
+        assertTrue(aOutcome is InboundParseOutcome.Valid)
+
+        val errHmac = ProtocolCodec.computeHmacHex("ERR|102|SET_INTERVAL|OUT_OF_RANGE|19200", testSecret)
+        val errJson = """{"type":"ERR","seq":102,"cmd":"SET_INTERVAL","reason":"OUT_OF_RANGE","uptimeMs":19200,"hmac":"$errHmac"}"""
+        val eOutcome = ProtocolCodec.parseInboundLine(errJson, testSecret)
+        assertTrue(eOutcome is InboundParseOutcome.Valid)
+        assertEquals("OUT_OF_RANGE", ((eOutcome as InboundParseOutcome.Valid).frame as ParsedInboundFrame.Err).reason)
+    }
+
+    @Test
+    fun rejectsTruncatedOrTamperedFramesWithoutCrashing() {
+        val cutFrame = """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO""""
+        val cutOutcome = ProtocolCodec.parseInboundLine(cutFrame, testSecret)
+        assertTrue(cutOutcome is InboundParseOutcome.Rejected)
+
+        val badHmacJson =
+            """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":5000,"buffered":false,"uptimeMs":18400,"hmac":"0000000000000000000000000000000000000000000000000000000000000000"}"""
+        val badHmacOutcome = ProtocolCodec.parseInboundLine(badHmacJson, testSecret)
+        assertTrue(badHmacOutcome is InboundParseOutcome.Rejected)
+        assertEquals("INVALID_HMAC", (badHmacOutcome as InboundParseOutcome.Rejected).reason)
+    }
+}
