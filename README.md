@@ -12,7 +12,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | Sección | TI3042 — completar sección antes de la entrega |
 | Problema que resuelve | Evita que un estanque de agua se quede en seco o rebalse sin aviso oportuno, permitiendo conocer su estado en tiempo real y conservar historial incluso ante cortes de Wi-Fi o internet. |
 | Qué hace el sistema | Mide dos niveles discretos mediante dos flotadores magnéticos (`LLENO`, `MEDIO`, `SECO`, `FALLA`), envía telemetría JSON periódica cada 5 s y recibe órdenes remotas de configuración y prueba sobre el LED integrado con validación y acuse `ACK`/`ERR`. |
-| Placa | ESP32 DevKit V1 (`ESP-WROOM-32`, placa Arduino IDE `ESP32 Dev Module`) |
+| Placa | ESP32 DevKit V1 (`ESP-WROOM-32`, entorno PlatformIO `esp32doit-devkit-v1`) |
 | Sensores | 2 × flotador magnético con rosca 10 mm e interruptor reed normal-abierto de 2 hilos (`GPIO 4` superior y `GPIO 5` inferior) |
 | Actuadores | LED integrado de placa en `GPIO 2` (modos remotos `AUTO`, `ON` y `OFF` para diagnóstico visual y alarma) |
 | Enlace | Wi-Fi local IEEE 802.11 b/g/n (`ServerSocket` TCP en puerto `44820` en la app; ESP32 como cliente TCP) |
@@ -45,7 +45,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 ## 3. Protocolo de comunicación
 
 **Formato de trama:** Objeto JSON en una sola línea con inicio explícito `{` y cierre explícito `}\n` (codificación UTF-8), autenticado con firma `hmac` SHA-256 en hexadecimal (64 caracteres).
-**Largo máximo:** `512` bytes por línea en recepción (`MAX_RX_LINE_LEN` en `firmware/flotador.ino`).
+**Largo máximo:** `512` bytes por línea en recepción (`MAX_RX_LINE_LEN` en `firmware/include/config.h`).
 **Qué pasa con una trama incompleta o corrupta:** Si supera `512` bytes, carece de llaves de apertura/cierre `{...}`, falla el parseo JSON, no trae los campos obligatorios o falla la verificación HMAC en tiempo constante, la trama se descarta de inmediato sin accionar pines y, cuando corresponde en canal TCP, el firmware responde `{"type":"ERR",...}`.
 
 | Dirección | Comando / Trama | Parámetros | Rango válido | Respuesta |
@@ -78,11 +78,11 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | # | Control | Cómo está aplicado (archivo/línea) | Cómo lo comprobaron |
 |---|---|---|---|
 | 1 | Cifrado hardware-backed de secretos locales con **Android Keystore (AES-256-GCM)** + identidad **Google Sign-In / Firestore Zero-Trust** | `app/src/main/java/com/dozelix/flotador/data/KeystoreCrypto.kt` (líneas 13–63), `LocalWifiConfigStore.kt` (líneas 61–102), `MainActivity.kt` (`CredentialManager`) y `firestore.rules` (líneas 19–108). | Verificado en pruebas automatizadas contra emulador Firestore (`firestore.test.js`: 4/4 suites aprobadas rechazando accesos de otro `uid`, campos extra y enumeraciones inválidas) y compilación en Android. |
-| 2 | Autenticación e integridad **HMAC-SHA256** por trama TCP + rechazo estricto de credenciales débiles o de fábrica | `app/src/main/java/com/dozelix/flotador/data/ProtocolCodec.kt` (líneas 46–63, 151–211), `LocalWifiConfigStore.kt` (líneas 21–41) y `firmware/flotador.ino` (líneas 74–126, 422–429, 527–531). | Probado con pruebas unitarias JVM en `ProtocolAndSecurityTest.kt` (`gradle :app:testDebugUnitTest` exitoso: acepta tramas con firma válida y descarta tramas manipuladas, truncadas o con claves débiles como `"1234"`). |
+| 2 | Autenticación e integridad **HMAC-SHA256** por trama TCP + rechazo estricto de credenciales débiles o de fábrica | `app/src/main/java/com/dozelix/flotador/data/ProtocolCodec.kt` (líneas 46–63, 151–211), `LocalWifiConfigStore.kt` (líneas 21–41), `firmware/src/security.cpp` (líneas 6–60) y `firmware/src/protocol.cpp` (líneas 96–189). | Probado con pruebas unitarias JVM en `ProtocolAndSecurityTest.kt` (`gradle :app:testDebugUnitTest` exitoso: acepta tramas con firma válida y descarta tramas manipuladas, truncadas o con claves débiles como `"1234"`). |
 
 **Qué quedaría expuesto sin estos controles:** Sin la firma HMAC-SHA256 ni el bloqueo de claves por defecto, cualquier dispositivo conectado a la misma red Wi-Fi podría enviar paquetes JSON falsificados al puerto `44820` para engañar al operador con falsas alarmas `SECO`/`LLENO`, o enviar comandos `SET_LED` / `SET_INTERVAL` directamente al ESP32. Sin aislamiento por `uid` en Firestore ni cifrado en Keystore, otros usuarios autenticados o procesos con lectura de preferencias podrían leer o alterar el historial remoto y extraer el secreto compartido del teléfono.
 
-**Manejo de credenciales:** El firmware exige compilar con `firmware/secrets.h` (directiva `#if __has_include("secrets.h")`, error de compilación si falta) e incluye `firmware/secrets.h.example` con marcadores falsos no operativos. Tanto `firmware/secrets.h`, `secrets.h`, `.env`, `*.keystore` como `google-services.json` están excluidos explícitamente en `.gitignore`. En el código no existen claves por defecto (`"1234"`, `"0000"`, `"password"`, `"TU_CLAVE"`) ni contraseñas Wi-Fi quemadas; tanto la app como el ESP32 bloquean tokens menores a 12 caracteres.
+**Manejo de credenciales:** El firmware exige compilar con `firmware/include/secrets.h` (directiva `#if __has_include("secrets.h")` en `firmware/include/secrets_loader.h`, error de compilación si falta) e incluye `firmware/include/secrets.h.example` con marcadores falsos no operativos. Tanto `firmware/include/secrets.h`, `firmware/secrets.h`, `secrets.h`, `.env`, `*.keystore` como `google-services.json` están excluidos explícitamente en `.gitignore`. En el código no existen claves por defecto (`"1234"`, `"0000"`, `"password"`, `"TU_CLAVE"`) ni contraseñas Wi-Fi quemadas; tanto la app como el ESP32 bloquean tokens menores a 12 caracteres.
 
 **Alineación con ISO 27000:**
 - **Mínimo privilegio:** las reglas de Firestore otorgan acceso exclusivamente al dueño (`request.auth.uid == userId`), prohíben `allow list` global en `/users/{userId}` y restringen las actualizaciones al perfil o al sello `syncedAt` en reintentos idempotentes. En Android solo se declaran permisos mínimos de red local y notificaciones en Android 13+.
@@ -178,12 +178,12 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 ## 10. Cómo compilar y ejecutar
 
-**Firmware:**
-1. Instalar **Arduino IDE 2.x** y agregar el soporte de placas **esp32 by Espressif Systems** desde el Gestor de Tarjetas; seleccionar la placa **ESP32 Dev Module** y monitor serie a **115200 baudios**.
-2. Librerías requeridas (todas incluidas en el core `esp32 by Espressif`): `WiFi.h`, `WiFiClient.h`, `Preferences.h`, `LittleFS.h` y `mbedtls/md.h`.
-3. Copiar `firmware/secrets.h.example` a `firmware/secrets.h` (archivo excluido por `.gitignore`).
-4. Editar `firmware/secrets.h` completando `WIFI_SSID`, `WIFI_PASS`, `STATION_HOST` (IP local mostrada por la app en la tarjeta **Red :44820**) y `HMAC_SHARED_SECRET` (clave fuerte de al menos 12 caracteres, sin valores por defecto).
-5. Abrir `firmware/flotador.ino`, compilar y subir al ESP32 DevKit V1.
+**Firmware (PlatformIO):**
+1. Abrir la carpeta `firmware/` en **VS Code con la extensión PlatformIO IDE** (o usar PlatformIO CLI); la configuración está en `firmware/platformio.ini` (`platform = espressif32`, `board = esp32doit-devkit-v1`, `framework = arduino`, `board_build.filesystem = littlefs`, monitor serie a **115200 baudios**).
+2. Librerías requeridas (todas integradas en el core `framework-arduinoespressif32`, sin descargas externas extra): `WiFi.h`, `WiFiClient.h`, `Preferences.h`, `LittleFS.h` y `mbedtls/md.h`.
+3. Copiar `firmware/include/secrets.h.example` a `firmware/include/secrets.h` (archivo excluido por `.gitignore`).
+4. Editar `firmware/include/secrets.h` completando `WIFI_SSID`, `WIFI_PASS`, `STATION_HOST` (IP local mostrada por la app en la tarjeta **Red :44820**) y `HMAC_SHARED_SECRET` (clave fuerte de al menos 12 caracteres, sin valores por defecto).
+5. Compilar y subir con PlatformIO (`pio run -t upload` dentro de `firmware/` y `pio device monitor` a 115200 baudios).
 
 **App:**
 1. Abrir la raíz del proyecto en **Android Studio** (compatible con AGP `9.0.1`, Kotlin `2.2.10`, JDK `17`) o ejecutar por consola `gradle :app:assembleDebug` (y `gradle :app:testDebugUnitTest` para pruebas unitarias).
@@ -192,7 +192,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 **Orden de arranque para la demostración:**
 1. Abrir la app Android en el teléfono conectado al Wi-Fi local, iniciar sesión con Google y abrir **Red :44820** para anotar la IP local del teléfono y guardar el `HMAC_SHARED_SECRET` compartido.
-2. Verificar que `firmware/secrets.h` tenga esa misma IP (`STATION_HOST`) y el mismo `HMAC_SHARED_SECRET`, y energizar el ESP32 por USB `5 V` (`115200 baudios`).
+2. Verificar que `firmware/include/secrets.h` tenga esa misma IP (`STATION_HOST`) y el mismo `HMAC_SHARED_SECRET`, y energizar el ESP32 por USB `5 V` (`115200 baudios`).
 3. Confirmar recepción automática de telemetría cada `5 s` con hora exacta, enviar un comando `SET_LED` válido (`ACK` con hora) y probar las 5 verificaciones en vivo: comando inexistente (`ERR UNKNOWN_CMD` sin accionar pines), valor fuera de rango (`SET_INTERVAL=999999` → `ERR OUT_OF_RANGE`), desconectar el cable USB del ESP32 (transición a `SIN_SENAL` sin crash), reconectar el USB (recuperación automática y drenado `Desde flash ESP32`) e inspección del historial con hora en el panel **Room**.
 
 ---

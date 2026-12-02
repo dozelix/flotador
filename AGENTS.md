@@ -1,35 +1,30 @@
 # AGENTS.md — flotador (nivel de estanque)
 
-Proyecto de **monitoreo de nivel** de estanque mediante flotador magnético, con
-**supervisión IoT** (ESP32 DevKit + app móvil). Reemplaza a `iot_e3`,
-abandonado por complejidad de implementación.
+Proyecto de **monitoreo de nivel** de estanque mediante doble flotador magnético,
+con **supervisión IoT** (ESP32 DevKit V1 + app móvil).
 
-- **Objetivo**: reportar el nivel del estanque (en seco / OK) a la app.
-  Sin bomba ni actuador: solo monitoreo.
-- **Hardware**: flotador magnético con rosca 10 mm (2 hilos, reed) en GPIO4,
-  ESP32 DevKit V1, caja IP65.
-- **Toolchain**: **Arduino IDE** (board "ESP32 Dev Module"). Código en
-  `firmware/flotador.ino` + `firmware/secrets.h` (ignorado).
-- **Software**: el micro lee el flotador (entrada digital) y envía estado a la
-  app por **Wi-Fi local** (ESP32 cliente TCP a la IP de la app). Protocolo:
-  JSON, una línea por lectura: `{"nivel":"OK"}` o `{"nivel":"SECO"}`.
-  Puerto 44820. Nivel binario (en seco / OK). Sin nivel continuo.
-- **App móvil**: Android (Kotlin + Compose). Debe solicitar **explícitamente**
-  (runtime, con justificación) todos los permisos que requiera.
-- **Andamio de app**: `app/src/main/` con Manifest (permisos declarados,
-  cleartext) y `Permissions.kt` + `MainActivity.kt` + `NivelServer.kt`
-  (ServerSocket 44820, parseo JSON). Build system (Gradle) montado.
-- **Credenciales**: `firmware/secrets.h` (ignorado). Plantilla en
-  `firmware/secrets.h` (valores por defecto editables en el .ino).
+- **Objetivo**: reportar el nivel del estanque (`LLENO` / `MEDIO` / `SECO` / `FALLA`)
+  a la app y permitir comandos de configuración + prueba de LED integrado (`GPIO 2`).
+- **Hardware**: 2 flotadores magnéticos con rosca 10 mm (2 hilos, reed) en `GPIO 4`
+  (superior) y `GPIO 5` (inferior), LED integrado en `GPIO 2`, ESP32 DevKit V1.
+- **Toolchain**: **PlatformIO** (`firmware/platformio.ini`, env `esp32dev`,
+  placa `esp32doit-devkit-v1`, framework Arduino, filesystem `littlefs`).
+  Código modular en `firmware/include/` y `firmware/src/`, más
+  `firmware/include/secrets.h` (ignorado en Git).
+- **Software**: el micro lee ambos flotadores y envía telemetría JSON cada 5 s por
+  **Wi-Fi local** (cliente TCP hacia la app en puerto `44820`) firmada con
+  **HMAC-SHA256** (`SET_LED`, `SET_INTERVAL`, `PING`, `ACK`/`ERR`), con buffer
+  circular en `LittleFS` y reconexión con backoff `1..30 s`.
+- **App móvil**: Android (Kotlin + Compose, `ServerSocket` 44820, Room, Keystore,
+  Google Sign-In + Firestore).
 
-## Uso en Arduino IDE
+## Uso en PlatformIO
 
-1. Abrir `firmware/flotador.ino` en Arduino IDE.
-2. Instalar el core ESP32 (Gestor de tarjetas → "esp32 by Espressif").
-3. Seleccionar placa "ESP32 Dev Module".
-4. Editar `secrets.h` con SSID, clave e IP de la app.
-5. Compilar y subir.
+1. Abrir la carpeta `firmware/` en VS Code con PlatformIO IDE.
+2. Copiar `firmware/include/secrets.h.example` a `firmware/include/secrets.h`.
+3. Editar `secrets.h` con `WIFI_SSID`, `WIFI_PASS`, `STATION_HOST` (IP de la app) y `HMAC_SHARED_SECRET`.
+4. Compilar y subir (`pio run -t upload`).
 
-Monitor serie a 115200 baudios.
+Monitor serie a 115200 baudios (`pio device monitor`).
 
 Materiales, cableado y decisiones en `memory.md`.

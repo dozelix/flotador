@@ -21,6 +21,8 @@ app/build/
 *.keystore
 secrets.h
 firmware/secrets.h
+firmware/include/secrets.h
+firmware/src/secrets.h
 secrets.properties
 .env
 google-services.json

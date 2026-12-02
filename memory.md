@@ -6,13 +6,11 @@
   monitoreo de nivel de estanque con flotador magnético + supervisión IoT.
 - Hardware: flotador magnético con rosca **10 mm** (2 hilos, reed) y ESP32
   DevKit V1. Sin bomba ni actuador: solo monitoreo.
-- Toolchain: **Arduino IDE**, placa "ESP32 Dev Module". Código en
-  `firmware/flotador.ino` + `firmware/secrets.h` (ignorado).
-- Flotador en **GPIO4** (INPUT_PULLUP, cerrado a GND = nivel OK).
-- Enlace: **Wi-Fi local** (ESP32 cliente TCP a la app). Protocolo JSON:
-  `{"nivel":"OK"}` / `{"nivel":"SECO"}`, puerto 44820. App: ServerSocket
-  + parseo JSON en `NivelServer.kt`.
-- Credenciales: `firmware/secrets.h` (ignorado). Plantilla incluida.
+- Toolchain: **PlatformIO** (`firmware/platformio.ini`, placa `esp32doit-devkit-v1`,
+  framework Arduino, filesystem `littlefs`). Código modular en `firmware/include/` y `firmware/src/` (`main.cpp`, `sensors.cpp`, `protocol.cpp`, `security.cpp`, `flash_buffer.cpp`, `network_link.cpp`) + `firmware/include/secrets.h` (ignorado).
+- Flotadores en **GPIO4** (arriba) y **GPIO5** (abajo) (`INPUT_PULLUP`, cerrado a GND = agua presente); LED integrado en **GPIO2**.
+- Enlace: **Wi-Fi local** (ESP32 cliente TCP a la app, puerto 44820). Tramas JSON delimitadas `{...}\n` con firma HMAC-SHA256, buffer circular `LittleFS` y backoff `1..30 s`. App: `ServerSocket` + `ProtocolCodec.kt` + Room + Android Keystore + Firestore.
+- Credenciales: `firmware/include/secrets.h` (ignorado). Plantilla en `firmware/include/secrets.h.example`.
 - App: Android (Kotlin + Compose). Permisos solicitados explícitamente
   (runtime). Andamio en `app/src/main/` (Manifest + Permissions + MainActivity).
   Build system (Gradle) pendiente.
