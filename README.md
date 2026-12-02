@@ -180,7 +180,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 **Firmware (PlatformIO):**
 1. Abrir la carpeta `firmware/` en **VS Code con la extensión PlatformIO IDE** (o usar PlatformIO CLI); la configuración está en `firmware/platformio.ini` (`platform = espressif32`, `board = esp32doit-devkit-v1`, `framework = arduino`, `board_build.filesystem = littlefs`, monitor serie a **115200 baudios**).
-2. Librerías requeridas (todas integradas en el core `framework-arduinoespressif32`, sin descargas externas extra): `WiFi.h`, `WiFiClient.h`, `Preferences.h`, `LittleFS.h` y `mbedtls/md.h`.
+2. Librerías requeridas (todas integradas en el core `framework-arduinoespressif32`, sin descargas externas extra): `WiFi.h`, `WiFiClient.h`, `Preferences.h` y `LittleFS.h` (la firma HMAC-SHA256 RFC 2104 está autocontenida en `firmware/src/security.cpp`).
 3. Copiar `firmware/include/secrets.h.example` a `firmware/include/secrets.h` (archivo excluido por `.gitignore`).
 4. Editar `firmware/include/secrets.h` completando `WIFI_SSID`, `WIFI_PASS`, `STATION_HOST` (IP local mostrada por la app en la tarjeta **Red :44820**) y `HMAC_SHARED_SECRET` (clave fuerte de al menos 12 caracteres, sin valores por defecto).
 5. Compilar y subir con PlatformIO (`pio run -t upload` dentro de `firmware/` y `pio device monitor` a 115200 baudios).
