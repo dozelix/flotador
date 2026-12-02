@@ -188,11 +188,22 @@ bool isWeakOrDefaultSecret(const char* secret) {
   return false;
 }
 
-bool isWeakSsidOrPass(const char* ssid, const char* pass) {
+bool isWeakApCredentials(const char* ssid, const char* pass) {
   String s(ssid ? ssid : "");
   String p(pass ? pass : "");
-  return s.isEmpty() || p.isEmpty() || s == "TU_RED" || p == "TU_CLAVE" ||
-         s == "NOMBRE_DE_TU_RED_WIFI" || p == "CLAVE_REAL_DE_TU_RED_WIFI";
+  s.trim();
+  p.trim();
+  if (s.isEmpty() || p.isEmpty()) return true;
+  if (p.length() < 8) return true;  // WPA2-PSK SoftAP requiere mínimo 8 caracteres
+  if (s == "TU_RED" || s == "ESP32" || s == "NOMBRE_DE_TU_RED_WIFI" ||
+      s == "NOMBRE_DE_TU_RED_AP_ESP32") {
+    return true;
+  }
+  if (p == "12345678" || p == "password" || p == "TU_CLAVE" ||
+      p == "CLAVE_REAL_DE_TU_RED_WIFI" || p == "CLAVE_AP_MINIMO_8_CARACTERES") {
+    return true;
+  }
+  return false;
 }
 
 String computeHmacHex(const String& canonicalPayload, const char* secret) {

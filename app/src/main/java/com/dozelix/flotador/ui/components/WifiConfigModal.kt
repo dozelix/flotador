@@ -65,6 +65,7 @@ fun WifiConfigModal(
     wifiConfig: LocalWifiConfig,
     detectedWifiIp: String?,
     serverListening: Boolean,
+    reconnectInSeconds: Int?,
     serverError: String?,
     connectedClientIp: String?,
     onSaveConfig: (
@@ -115,14 +116,15 @@ fun WifiConfigModal(
         }
     }
 
-    val effectiveIp = when {
-        useCustomHost -> hostInput.trim().ifBlank { LocalWifiConfig.DEFAULT_HOST }
-        detectedWifiIp != null -> detectedWifiIp
-        else -> wifiConfig.hostOverride
+    val effectiveIp = if (useCustomHost) {
+        hostInput.trim().ifBlank { LocalWifiConfig.DEFAULT_HOST }
+    } else {
+        LocalWifiConfig.DEFAULT_HOST
     }
-    val hostCaption = when {
-        useCustomHost || detectedWifiIp != null -> effectiveIp
-        else -> "$effectiveIp (${stringResource(R.string.network_no_wifi)})"
+    val hostCaption = if (detectedWifiIp != null) {
+        "$effectiveIp (Wi-Fi móvil: $detectedWifiIp)"
+    } else {
+        "$effectiveIp (${stringResource(R.string.network_no_wifi)})"
     }
 
     ModalBottomSheet(
@@ -167,16 +169,27 @@ fun WifiConfigModal(
 
                 Surface(
                     shape = MaterialTheme.shapes.extraSmall,
-                    color = if (serverListening) statusColors.okContainer else statusColors.secoContainer
+                    color = when {
+                        connectedClientIp != null -> statusColors.okContainer
+                        reconnectInSeconds != null -> statusColors.warningContainer
+                        serverListening -> MaterialTheme.colorScheme.primaryContainer
+                        else -> statusColors.secoContainer
+                    }
                 ) {
                     Text(
                         text = when {
-                            serverError != null -> stringResource(R.string.network_server_error, wifiConfig.port)
+                            connectedClientIp != null -> stringResource(R.string.network_server_listening, wifiConfig.port)
+                            reconnectInSeconds != null -> stringResource(R.string.network_reconnecting_sec, reconnectInSeconds)
                             serverListening -> stringResource(R.string.network_server_listening, wifiConfig.port)
-                            else -> "..."
+                            else -> stringResource(R.string.network_server_error, wifiConfig.port)
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (serverListening) statusColors.ok else statusColors.seco,
+                        color = when {
+                            connectedClientIp != null -> statusColors.ok
+                            reconnectInSeconds != null -> statusColors.warning
+                            serverListening -> MaterialTheme.colorScheme.primary
+                            else -> statusColors.seco
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -213,7 +226,7 @@ fun WifiConfigModal(
                     Spacer(Modifier.width(8.dp))
                     FilledTonalButton(
                         onClick = {
-                            onCopyText("STATION_HOST", effectiveIp)
+                            onCopyText("AP_HOST", effectiveIp)
                             copiedIpRecently = true
                         },
                         modifier = Modifier
@@ -247,10 +260,10 @@ fun WifiConfigModal(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = if (connectedClientIp != null) {
-                        stringResource(R.string.network_client_connected, connectedClientIp)
-                    } else {
-                        stringResource(R.string.network_client_idle)
+                    text = when {
+                        connectedClientIp != null -> stringResource(R.string.network_client_connected, connectedClientIp)
+                        reconnectInSeconds != null -> stringResource(R.string.network_client_reconnecting, reconnectInSeconds)
+                        else -> stringResource(R.string.network_client_idle)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (connectedClientIp != null) statusColors.ok else MaterialTheme.colorScheme.onSurfaceVariant

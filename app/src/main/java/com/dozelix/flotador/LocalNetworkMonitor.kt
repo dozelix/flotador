@@ -17,6 +17,9 @@ class LocalNetworkMonitor(context: Context) {
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
+    private val _wifiNetwork = MutableStateFlow(resolveCurrentWifiNetwork())
+    val wifiNetwork: StateFlow<Network?> = _wifiNetwork.asStateFlow()
+
     private val _localWifiIp = MutableStateFlow(resolveCurrentWifiIpv4())
     val localWifiIp: StateFlow<String?> = _localWifiIp.asStateFlow()
 
@@ -25,14 +28,22 @@ class LocalNetworkMonitor(context: Context) {
 
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            _localWifiIp.value = resolveCurrentWifiIpv4()
+            _wifiNetwork.value = network
+            _localWifiIp.value = extractIpv4(connectivityManager.getLinkProperties(network))
+                ?: resolveCurrentWifiIpv4()
         }
 
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            _wifiNetwork.value = network
             _localWifiIp.value = extractIpv4(linkProperties) ?: resolveCurrentWifiIpv4()
         }
 
         override fun onLost(network: Network) {
+            if (_wifiNetwork.value == network) {
+                _wifiNetwork.value = resolveCurrentWifiNetwork()
+            } else {
+                _wifiNetwork.value = resolveCurrentWifiNetwork()
+            }
             _localWifiIp.value = resolveCurrentWifiIpv4()
         }
     }
@@ -43,7 +54,9 @@ class LocalNetworkMonitor(context: Context) {
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-            _isInternetAvailable.value = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            _isInternetAvailable.value =
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         }
 
         override fun onLost(network: Network) {
@@ -52,6 +65,7 @@ class LocalNetworkMonitor(context: Context) {
     }
 
     fun start() {
+        _wifiNetwork.value = resolveCurrentWifiNetwork()
         _localWifiIp.value = resolveCurrentWifiIpv4()
         _isInternetAvailable.value = checkInternetAvailable()
 
@@ -83,17 +97,33 @@ class LocalNetworkMonitor(context: Context) {
     private fun checkInternetAvailable(): Boolean {
         val active = connectivityManager.activeNetwork ?: return false
         val caps = connectivityManager.getNetworkCapabilities(active) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    private fun resolveCurrentWifiIpv4(): String? {
+    @Suppress("DEPRECATION")
+    private fun resolveCurrentWifiNetwork(): Network? {
         val activeNetwork = connectivityManager.activeNetwork
         if (activeNetwork != null) {
             val caps = connectivityManager.getNetworkCapabilities(activeNetwork)
             if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-                val props = connectivityManager.getLinkProperties(activeNetwork)
-                extractIpv4(props)?.let { return it }
+                return activeNetwork
             }
+        }
+        return try {
+            connectivityManager.allNetworks.firstOrNull { net ->
+                connectivityManager.getNetworkCapabilities(net)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveCurrentWifiIpv4(): String? {
+        val wifiNet = resolveCurrentWifiNetwork()
+        if (wifiNet != null) {
+            extractIpv4(connectivityManager.getLinkProperties(wifiNet))?.let { return it }
         }
 
         return try {

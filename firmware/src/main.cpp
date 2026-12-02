@@ -8,7 +8,7 @@
  *   - sensors.cpp                 : lectura dual (GPIO 4/5) + LED integrado (GPIO 2)
  *   - protocol.cpp                : tramas JSON '{...}\n' y validación de comandos
  *   - flash_buffer.cpp            : cola circular LittleFS anti-desgaste
- *   - network_link.cpp            : Wi-Fi + cliente TCP con backoff 1..30 s
+ *   - network_link.cpp            : Wi-Fi SoftAP (192.168.4.1) + servidor TCP
  */
 
 #include <Arduino.h>
@@ -96,9 +96,9 @@ void setup() {
 
   initSensorsAndLed();
 
-  if (isWeakOrDefaultSecret(HMAC_SHARED_SECRET) || isWeakSsidOrPass(WIFI_SSID, WIFI_PASS)) {
+  if (isWeakOrDefaultSecret(HMAC_SHARED_SECRET) || isWeakApCredentials(AP_SSID, AP_PASS)) {
     securityBlocked = true;
-    Serial.println("[SEGURIDAD] BLOQUEADO: Configura credenciales reales y un HMAC_SHARED_SECRET fuerte (>=12 chars) en firmware/include/secrets.h.");
+    Serial.println("[SEGURIDAD] BLOQUEADO: Configura AP_SSID, AP_PASS (>=8 chars) y HMAC_SHARED_SECRET (>=12 chars) fuertes en include/secrets.h.");
     return;
   }
 
@@ -113,8 +113,8 @@ void setup() {
   }
 
   initFlashBuffer();
-  initWifiLink(WIFI_SSID, WIFI_PASS);
-  Serial.println("[FLOTADOR] Nodo dual ES3 PlatformIO iniciado (telemetría cada 5 s por defecto)");
+  initSoftApLink(AP_SSID, AP_PASS, AP_PORT);
+  Serial.println("[FLOTADOR] Nodo dual ES3 Wi-Fi AP iniciado (telemetría cada 5 s por defecto)");
 }
 
 void loop() {
@@ -125,7 +125,7 @@ void loop() {
   }
 
   uint32_t now = millis();
-  ensureConnectivity(now, WIFI_SSID, WIFI_PASS, STATION_HOST, STATION_PORT);
+  pollSoftApLink();
   pollIncomingLines(onIncomingJsonLine);
 
   FloatReading reading = readFloatSensors();

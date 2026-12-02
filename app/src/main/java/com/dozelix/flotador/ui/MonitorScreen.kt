@@ -230,8 +230,13 @@ fun MonitorScreen(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
+                    val timeoutText = if (uiState.reconnectInSeconds != null) {
+                        "${stringResource(R.string.alert_banner_timeout)} (${stringResource(R.string.network_reconnecting_sec, uiState.reconnectInSeconds)})"
+                    } else {
+                        stringResource(R.string.alert_banner_timeout)
+                    }
                     AlertBanner(
-                        message = stringResource(R.string.alert_banner_timeout),
+                        message = timeoutText,
                         tint = statusColors.warning,
                         containerColor = statusColors.warningContainer,
                         modifier = Modifier.testTag("timeout_alert_banner")
@@ -308,7 +313,7 @@ fun MonitorScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Red :${uiState.wifiConfig.port}",
+                            text = "AP :${uiState.wifiConfig.port}",
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -324,6 +329,7 @@ fun MonitorScreen(
             wifiConfig = uiState.wifiConfig,
             detectedWifiIp = uiState.ipLocalWifi,
             serverListening = uiState.servidorActivo,
+            reconnectInSeconds = uiState.reconnectInSeconds,
             serverError = uiState.servidorError,
             connectedClientIp = uiState.clienteIp,
             onSaveConfig = { ssid, hostOverride, useCustomHost, port, hmacSecret ->

@@ -28,7 +28,7 @@
 
     <string name="sign_out_label">Cerrar sesión</string>
     <string name="sign_out_confirm_title">¿Cerrar sesión?</string>
-    <string name="sign_out_confirm_body">Se detendrá el servidor de escucha local hasta que vuelvas a iniciar sesión.</string>
+    <string name="sign_out_confirm_body">Se detendrá el enlace TCP con el punto de acceso del ESP32 hasta que vuelvas a iniciar sesión.</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_confirm">Confirmar</string>
     <string name="profile_loading">Cargando perfil del estanque...</string>
@@ -36,9 +36,9 @@
 
     <!-- Permisos -->
     <string name="permissions_title">Permisos necesarios para monitorear</string>
-    <string name="permissions_subtitle">La app solicita acceso explícito antes de escuchar al nodo ESP32 en tu red local.</string>
+    <string name="permissions_subtitle">La app solicita acceso explícito antes de conectarse al Wi-Fi AP del nodo ESP32.</string>
     <string name="perm_wifi_title">Red local y dispositivos Wi-Fi</string>
-    <string name="perm_wifi_desc">Permite consultar la dirección IP Wi-Fi del teléfono para configurar el ESP32 y recibir lecturas locales.</string>
+    <string name="perm_wifi_desc">Permite identificar la red Wi-Fi AP del ESP32 para enlazar lecturas y enviar órdenes locales.</string>
     <string name="perm_notif_title">Alertas cuando el estanque esté en seco</string>
     <string name="perm_notif_desc">Envía una notificación inmediata si el flotador reporta estado SECO.</string>
     <string name="perm_status_granted">Concedido</string>
@@ -56,10 +56,10 @@
     <string name="status_seco_desc">Alerta: ambos flotadores indican estanque sin agua</string>
     <string name="status_falla_title">Revisar sensores</string>
     <string name="status_falla_desc">Flotador superior activo mientras el inferior marca sin agua</string>
-    <string name="status_waiting_title">Esperando señal</string>
-    <string name="status_waiting_desc">Servidor listo esperando conexión del ESP32</string>
+    <string name="status_waiting_title">Esperando al ESP32</string>
+    <string name="status_waiting_desc">Conecta el teléfono al Wi-Fi AP del ESP32; la app reconecta automáticamente</string>
     <string name="status_timeout_title">Sin señal del sensor</string>
-    <string name="status_timeout_desc">ESP32 desconectado — reconexión automática activa al volver el nodo</string>
+    <string name="status_timeout_desc">ESP32 desconectado — reintentando enlace automático sin reiniciar la app</string>
 
     <!-- Flotadores individuales -->
     <string name="float_top_label">Flotador arriba</string>
@@ -95,13 +95,13 @@
     <string name="history_invalid_frames">Tramas descartadas: %1$d (%2$s)</string>
 
     <!-- Red, Seguridad Keystore y Configuración Wi-Fi Local -->
-    <string name="wifi_config_button">Configuración Wi-Fi y HMAC</string>
-    <string name="network_card_title">Red local y token HMAC (Keystore)</string>
-    <string name="network_ssid_label">Nombre de red Wi-Fi de referencia</string>
-    <string name="network_ssid_placeholder">Ej. MiRedHogar (sin claves por defecto)</string>
-    <string name="network_host_label">STATION_HOST (IP del teléfono)</string>
-    <string name="network_custom_host_toggle">Editar host manualmente</string>
-    <string name="network_port_label">STATION_PORT (puerto TCP)</string>
+    <string name="wifi_config_button">Configuración Wi-Fi AP y HMAC</string>
+    <string name="network_card_title">Wi-Fi AP ESP32 y token HMAC (Keystore)</string>
+    <string name="network_ssid_label">Nombre del Wi-Fi AP del ESP32 (referencia)</string>
+    <string name="network_ssid_placeholder">Ej. Flotador_AP_Estanque (AP_SSID)</string>
+    <string name="network_host_label">IP del AP ESP32 (por defecto 192.168.4.1)</string>
+    <string name="network_custom_host_toggle">Editar IP del AP manualmente</string>
+    <string name="network_port_label">AP_PORT (puerto TCP del ESP32)</string>
     <string name="network_port_error">Ingresa un puerto válido entre 1024 y 65535.</string>
     <string name="network_hmac_label">Token compartido HMAC-SHA256</string>
     <string name="network_hmac_placeholder">Mínimo 12 caracteres (prohibido 1234)</string>
@@ -109,13 +109,15 @@
     <string name="network_hmac_generate">Generar token</string>
     <string name="network_hmac_copy">Copiar token</string>
     <string name="network_keystore_note">Almacenado cifrado localmente con Android Keystore (AES-256-GCM).</string>
-    <string name="network_no_wifi">Sin conexión Wi-Fi activa</string>
+    <string name="network_no_wifi">Conecta tu Wi-Fi al AP del ESP32</string>
     <string name="network_copy_ip">Copiar IP</string>
     <string name="network_copied">Copiado</string>
-    <string name="network_server_listening">Escuchando en :%1$d</string>
-    <string name="network_server_error">Error al abrir puerto %1$d</string>
-    <string name="network_client_connected">ESP32 conectado (%1$s)</string>
-    <string name="network_client_idle">Sin nodo conectado actualmente</string>
+    <string name="network_server_listening">Enlace :%1$d</string>
+    <string name="network_reconnecting_sec">Reintento %1$d s</string>
+    <string name="network_server_error">Error de enlace %1$d</string>
+    <string name="network_client_connected">Conectado al AP ESP32 (%1$s)</string>
+    <string name="network_client_idle">Esperando enlace TCP con el AP del ESP32</string>
+    <string name="network_client_reconnecting">Sin enlace — reintentando en %1$d s…</string>
     <string name="wifi_config_save">Guardar cambios</string>
     <string name="wifi_config_reset">Limpiar configuración</string>
     <string name="wifi_config_saved">Configuración cifrada en Keystore</string>
@@ -129,7 +131,7 @@
     <string name="elapsed_seconds">%1$d s atrás</string>
     <string name="alert_banner_seco">Atención: El nivel del estanque pasó a SECO. Verifica el suministro de agua.</string>
     <string name="alert_banner_falla">Lectura inconsistente entre flotador superior e inferior. Revisa el cableado o posible atasco.</string>
-    <string name="alert_banner_timeout">Sin señal del ESP32: la app permanece escuchando y reconectará automáticamente al encender el nodo.</string>
+    <string name="alert_banner_timeout">Sin señal del ESP32: la app reintenta con espera creciente y reconectará sola al volver el AP.</string>
 
     <!-- Notificaciones -->
     <string name="notif_channel_name">Alertas de estanque en seco</string>

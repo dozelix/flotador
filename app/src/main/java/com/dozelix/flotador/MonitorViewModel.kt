@@ -69,6 +69,7 @@ data class MonitorUiState(
     val servidorActivo: Boolean = false,
     val servidorError: String? = null,
     val clienteIp: String? = null,
+    val reconnectInSeconds: Int? = null,
     val ipLocalWifi: String? = null,
     val internetDisponible: Boolean = false,
     val syncBackoffSeconds: Int? = null,
@@ -108,8 +109,7 @@ class MonitorViewModel(
 
     private var lastReadingMillis: Long? = null
     private var activeConnectionId: Long? = null
-    private var activeServer: NivelServer? = null
-    private var activeServerPort: Int? = null
+    private var activeClient: NivelClient? = null
     private val commandSeq = AtomicLong(100L)
     private var syncRetryDelayMs = INITIAL_BACKOFF_MS
 
@@ -186,6 +186,14 @@ class MonitorViewModel(
         }
 
         viewModelScope.launch {
+            networkMonitor.wifiNetwork.collect { net ->
+                if (net != null && profileState.value is ProfileState.Ready) {
+                    activeClient?.triggerImmediateReconnect()
+                }
+            }
+        }
+
+        viewModelScope.launch {
             networkMonitor.isInternetAvailable.collect { online ->
                 _uiState.update { it.copy(internetDisponible = online) }
                 if (online && profileState.value is ProfileState.Ready) {
@@ -198,10 +206,10 @@ class MonitorViewModel(
         viewModelScope.launch {
             profileState.collect { state ->
                 if (state is ProfileState.Ready) {
-                    ensureServerRunning(_uiState.value.wifiConfig.port)
+                    ensureClientRunning()
                     triggerPendingSync()
                 } else {
-                    stopServer()
+                    stopLink()
                 }
             }
         }
@@ -326,8 +334,8 @@ class MonitorViewModel(
             return
         }
 
-        val server = activeServer
-        if (server == null || _uiState.value.clienteIp == null) {
+        val client = activeClient
+        if (client == null || _uiState.value.clienteIp == null) {
             viewModelScope.launch {
                 telemetrySyncRepository.recordOutboundCommand(
                     userId = currentUserId,
@@ -382,7 +390,7 @@ class MonitorViewModel(
                 )
             }
 
-            val sent = server.sendCommandFrame(frame)
+            val sent = client.sendCommandFrame(frame)
             if (!sent) {
                 val errAt = System.currentTimeMillis()
                 val errTime = timeFormatter.format(Instant.ofEpochMilli(errAt))
@@ -409,41 +417,50 @@ class MonitorViewModel(
         }
     }
 
-    private fun ensureServerRunning(port: Int) {
-        if (activeServer != null && activeServerPort == port) return
-        stopServer()
-        activeServerPort = port
-        val server = NivelServer(
-            port = port,
-            secretProvider = { _uiState.value.wifiConfig.hmacSecret }
+    private fun ensureClientRunning() {
+        if (activeClient != null) return
+        val client = NivelClient(
+            hostProvider = { _uiState.value.wifiConfig.effectiveHost },
+            portProvider = { _uiState.value.wifiConfig.port },
+            secretProvider = { _uiState.value.wifiConfig.hmacSecret },
+            wifiNetworkProvider = { networkMonitor.wifiNetwork.value }
         ) { event ->
-            handleServerEvent(event)
+            handleClientEvent(event)
         }
-        activeServer = server
-        server.start()
+        activeClient = client
+        client.start()
     }
 
-    fun stopServer() {
-        activeServer?.stop()
-        activeServer = null
-        activeServerPort = null
+    fun stopLink() {
+        activeClient?.stop()
+        activeClient = null
         activeConnectionId = null
-        _uiState.update { it.copy(servidorActivo = false, clienteIp = null) }
+        _uiState.update {
+            it.copy(
+                servidorActivo = false,
+                clienteIp = null,
+                reconnectInSeconds = null
+            )
+        }
     }
 
-    private fun handleServerEvent(event: ServerEvent) {
+    private fun handleClientEvent(event: ClientEvent) {
         when (event) {
-            is ServerEvent.Listening -> {
+            is ClientEvent.Connecting -> {
                 _uiState.update { it.copy(servidorActivo = true, servidorError = null) }
             }
-            is ServerEvent.BindError -> {
-                _uiState.update { it.copy(servidorActivo = false, servidorError = event.reason) }
-            }
-            is ServerEvent.ClientConnected -> {
+            is ClientEvent.Connected -> {
                 activeConnectionId = event.connectionId
-                _uiState.update { it.copy(clienteIp = event.clientIp) }
+                _uiState.update {
+                    it.copy(
+                        servidorActivo = true,
+                        servidorError = null,
+                        clienteIp = event.apIp,
+                        reconnectInSeconds = null
+                    )
+                }
             }
-            is ServerEvent.InvalidFrame -> {
+            is ClientEvent.InvalidFrame -> {
                 _uiState.update {
                     it.copy(
                         invalidFramesCount = it.invalidFramesCount + 1,
@@ -451,7 +468,7 @@ class MonitorViewModel(
                     )
                 }
             }
-            is ServerEvent.CommandAck -> {
+            is ClientEvent.CommandAck -> {
                 val now = System.currentTimeMillis()
                 val timeText = timeFormatter.format(Instant.ofEpochMilli(now))
                 viewModelScope.launch {
@@ -484,7 +501,7 @@ class MonitorViewModel(
                     )
                 }
             }
-            is ServerEvent.CommandErr -> {
+            is ClientEvent.CommandErr -> {
                 val now = System.currentTimeMillis()
                 val timeText = timeFormatter.format(Instant.ofEpochMilli(now))
                 viewModelScope.launch {
@@ -508,7 +525,7 @@ class MonitorViewModel(
                     )
                 }
             }
-            is ServerEvent.TelemetryReading -> {
+            is ClientEvent.TelemetryReading -> {
                 activeConnectionId = event.connectionId
                 val now = System.currentTimeMillis()
                 lastReadingMillis = now
@@ -542,7 +559,8 @@ class MonitorViewModel(
                         ultimoNivelConocido = event.nivel,
                         ultimaLecturaFormatted = timeText,
                         segundosDesdeUltimaLectura = 0L,
-                        clienteIp = event.clientIp
+                        clienteIp = event.apIp,
+                        reconnectInSeconds = null
                     )
                 }
 
@@ -570,8 +588,8 @@ class MonitorViewModel(
                     }
                 }
             }
-            is ServerEvent.ClientDisconnected -> {
-                if (activeConnectionId == event.connectionId) {
+            is ClientEvent.Disconnected -> {
+                if (activeConnectionId == event.connectionId || activeConnectionId == null) {
                     activeConnectionId = null
                     _uiState.update { current ->
                         val switchedToNoSignal = current.nivelEstado == NivelEstado.LLENO ||
@@ -580,6 +598,8 @@ class MonitorViewModel(
                             current.nivelEstado == NivelEstado.FALLA
                         current.copy(
                             clienteIp = null,
+                            reconnectInSeconds = event.retryInSeconds,
+                            servidorError = event.reason,
                             nivelEstado = if (switchedToNoSignal) NivelEstado.SIN_SENAL else current.nivelEstado
                         )
                     }
@@ -633,19 +653,21 @@ class MonitorViewModel(
             hmacSecret = hmacSecret.trim()
         )
         wifiConfigStore.save(sanitized)
-        val portChanged = _uiState.value.wifiConfig.port != sanitized.port
+        val prev = _uiState.value.wifiConfig
+        val endpointChanged = prev.effectiveHost != sanitized.effectiveHost ||
+            prev.port != sanitized.port ||
+            prev.hmacSecret != sanitized.hmacSecret
         _uiState.update { it.copy(wifiConfig = sanitized) }
-        if (portChanged && profileState.value is ProfileState.Ready) {
-            ensureServerRunning(sanitized.port)
+        if (endpointChanged && profileState.value is ProfileState.Ready) {
+            activeClient?.forceReconnect()
         }
     }
 
     fun resetWifiConfig() {
         val defaults = wifiConfigStore.reset()
-        val portChanged = _uiState.value.wifiConfig.port != defaults.port
         _uiState.update { it.copy(wifiConfig = defaults) }
-        if (portChanged && profileState.value is ProfileState.Ready) {
-            ensureServerRunning(defaults.port)
+        if (profileState.value is ProfileState.Ready) {
+            activeClient?.forceReconnect()
         }
     }
 
@@ -670,7 +692,7 @@ class MonitorViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        stopServer()
+        stopLink()
         networkMonitor.stop()
     }
 

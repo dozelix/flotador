@@ -20,6 +20,8 @@ app/build/
 *.jks
 *.keystore
 secrets.h
+include/secrets.h
+src/secrets.h
 firmware/secrets.h
 firmware/include/secrets.h
 firmware/src/secrets.h

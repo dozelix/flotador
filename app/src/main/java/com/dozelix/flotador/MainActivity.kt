@@ -197,7 +197,7 @@ private fun AuthenticatedFlow(
         signOutWithCleanup(
             credentialManager = credentialManager,
             scope = scope,
-            onBeforeSignOut = { viewModel.stopServer() }
+            onBeforeSignOut = { viewModel.stopLink() }
         )
     }
 

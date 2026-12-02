@@ -81,4 +81,19 @@ class ProtocolAndSecurityTest {
         assertTrue(badHmacOutcome is InboundParseOutcome.Rejected)
         assertEquals("INVALID_HMAC", (badHmacOutcome as InboundParseOutcome.Rejected).reason)
     }
+
+    @Test
+    fun softApDefaultsAndHostNormalization() {
+        assertEquals("192.168.4.1", LocalWifiConfig.DEFAULT_HOST)
+        assertEquals(44820, LocalWifiConfig.DEFAULT_PORT)
+        assertEquals("192.168.4.1", LocalWifiConfig().effectiveHost)
+        assertEquals(
+            "192.168.4.1",
+            LocalWifiConfig.normalizeLoadedHost("192.168.1.50", useCustomHost = false)
+        )
+        assertEquals(
+            "192.168.4.55",
+            LocalWifiConfig.normalizeLoadedHost("192.168.4.55", useCustomHost = true)
+        )
+    }
 }

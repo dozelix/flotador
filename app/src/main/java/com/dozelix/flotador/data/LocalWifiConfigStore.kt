@@ -1,7 +1,7 @@
 package com.dozelix.flotador.data
 
 import android.content.Context
-import com.dozelix.flotador.NivelServer
+import com.dozelix.flotador.NivelClient
 import org.json.JSONObject
 import java.security.SecureRandom
 
@@ -15,10 +15,18 @@ data class LocalWifiConfig(
     val hasValidHmacSecret: Boolean
         get() = isStrongSecret(hmacSecret)
 
+    val effectiveHost: String
+        get() = if (useCustomHost) {
+            hostOverride.trim().ifBlank { DEFAULT_HOST }
+        } else {
+            DEFAULT_HOST
+        }
+
     companion object {
-        const val DEFAULT_HOST = "192.168.1.50"
-        const val DEFAULT_PORT = NivelServer.DEFAULT_PORT
+        const val DEFAULT_HOST = NivelClient.DEFAULT_AP_HOST
+        const val DEFAULT_PORT = NivelClient.DEFAULT_PORT
         const val MIN_SECRET_LENGTH = 12
+        private const val LEGACY_STATION_HOST = "192.168.1.50"
 
         private val FORBIDDEN_DEFAULTS = setOf(
             "1234",
@@ -49,6 +57,13 @@ data class LocalWifiConfig(
                 }
             }
         }
+
+        internal fun normalizeLoadedHost(rawHost: String, useCustomHost: Boolean): String {
+            val trimmed = rawHost.trim()
+            if (trimmed.isBlank()) return DEFAULT_HOST
+            if (!useCustomHost && trimmed == LEGACY_STATION_HOST) return DEFAULT_HOST
+            return trimmed
+        }
     }
 }
 
@@ -65,11 +80,15 @@ class LocalWifiConfigStore(context: Context) {
             if (!decrypted.isNullOrBlank()) {
                 try {
                     val json = JSONObject(decrypted)
+                    val customHost = json.optBoolean("useCustomHost", false)
+                    val loadedHost = LocalWifiConfig.normalizeLoadedHost(
+                        rawHost = json.optString("hostOverride", LocalWifiConfig.DEFAULT_HOST),
+                        useCustomHost = customHost
+                    )
                     return LocalWifiConfig(
                         ssid = json.optString("ssid", ""),
-                        hostOverride = json.optString("hostOverride", LocalWifiConfig.DEFAULT_HOST)
-                            .ifBlank { LocalWifiConfig.DEFAULT_HOST },
-                        useCustomHost = json.optBoolean("useCustomHost", false),
+                        hostOverride = loadedHost,
+                        useCustomHost = customHost,
                         port = json.optInt("port", LocalWifiConfig.DEFAULT_PORT)
                             .takeIf { it in 1024..65535 } ?: LocalWifiConfig.DEFAULT_PORT,
                         hmacSecret = json.optString("hmacSecret", "")
