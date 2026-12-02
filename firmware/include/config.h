@@ -8,7 +8,7 @@ static constexpr uint8_t FLOTADOR_ABAJO_PIN = 5;
 static constexpr uint8_t LED_BUILTIN_PIN = 2;
 
 // Intervalos de telemetría (ms)
-static constexpr uint32_t DEFAULT_INTERVAL_MS = 5000;
+static constexpr uint32_t DEFAULT_INTERVAL_MS = 1000;
 static constexpr uint32_t MIN_INTERVAL_MS = 1000;
 static constexpr uint32_t MAX_INTERVAL_MS = 60000;
 

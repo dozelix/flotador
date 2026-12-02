@@ -44,17 +44,17 @@ class ProtocolAndSecurityTest {
     @Test
     fun parsesValidSignedTelemetryAckAndErrFrames() {
         val telemetryHmac = ProtocolCodec.computeHmacHex(
-            "TELEMETRY|14|MEDIO|false|true|AUTO|5000|true|18400",
+            "TELEMETRY|14|MEDIO|false|true|AUTO|1000|true|18400",
             testSecret
         )
         val telemetryJson =
-            """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":5000,"buffered":true,"uptimeMs":18400,"hmac":"$telemetryHmac"}"""
+            """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":1000,"buffered":true,"uptimeMs":18400,"hmac":"$telemetryHmac"}"""
 
         val tOutcome = ProtocolCodec.parseInboundLine(telemetryJson, testSecret)
         assertTrue(tOutcome is InboundParseOutcome.Valid)
         val tFrame = (tOutcome as InboundParseOutcome.Valid).frame as ParsedInboundFrame.Telemetry
         assertEquals("MEDIO", tFrame.nivel)
-        assertEquals(5000, tFrame.intervalMs)
+        assertEquals(1000, tFrame.intervalMs)
         assertTrue(tFrame.bufferedFromFlash)
 
         val ackHmac = ProtocolCodec.computeHmacHex("ACK|101|SET_LED|LED=ON|19120", testSecret)
@@ -76,7 +76,7 @@ class ProtocolAndSecurityTest {
         assertTrue(cutOutcome is InboundParseOutcome.Rejected)
 
         val badHmacJson =
-            """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":5000,"buffered":false,"uptimeMs":18400,"hmac":"0000000000000000000000000000000000000000000000000000000000000000"}"""
+            """{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":1000,"buffered":false,"uptimeMs":18400,"hmac":"0000000000000000000000000000000000000000000000000000000000000000"}"""
         val badHmacOutcome = ProtocolCodec.parseInboundLine(badHmacJson, testSecret)
         assertTrue(badHmacOutcome is InboundParseOutcome.Rejected)
         assertEquals("INVALID_HMAC", (badHmacOutcome as InboundParseOutcome.Rejected).reason)

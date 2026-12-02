@@ -8,8 +8,8 @@
   DevKit V1. Sin bomba ni actuador: solo monitoreo.
 - Toolchain: **PlatformIO** (`firmware/platformio.ini`, placa `esp32doit-devkit-v1`,
   framework Arduino, filesystem `littlefs`). Código modular en `firmware/include/` y `firmware/src/` (`main.cpp`, `sensors.cpp`, `protocol.cpp`, `security.cpp`, `flash_buffer.cpp`, `network_link.cpp`) + `firmware/include/secrets.h` (ignorado).
-- Flotadores en **GPIO4** (arriba) y **GPIO5** (abajo) (`INPUT_PULLUP`, cerrado a GND = agua presente); LED integrado en **GPIO2**.
-- Enlace: **Wi-Fi SoftAP** generado por el ESP32 (`192.168.4.1`, `WiFiServer` puerto 44820). Tramas JSON delimitadas `{...}\n` con firma HMAC-SHA256 y buffer circular `LittleFS`. App: `NivelClient.kt` (cliente TCP ligado al socket Wi-Fi con backoff `1..30 s`) + `ProtocolCodec.kt` + Room + Android Keystore + Firestore.
+- Flotadores en **GPIO4** (arriba, lógica invertida: `HIGH` = agua presente, `LOW` mirando al suelo = sin agua) y **GPIO5** (abajo, `LOW` = agua presente); LED integrado en **GPIO2**.
+- Enlace: **Wi-Fi SoftAP** generado por el ESP32 (`192.168.4.1`, `WiFiServer` puerto 44820). Tramas JSON delimitadas `{...}\n` cada `1 s` con firma HMAC-SHA256 y buffer circular `LittleFS`. App: `NivelClient.kt` (cliente TCP ligado al socket Wi-Fi con backoff `1..30 s`) + `ProtocolCodec.kt` + Room + Android Keystore + Firestore.
 - Credenciales: `firmware/include/secrets.h` (ignorado). Plantilla en `firmware/include/secrets.h.example` (`AP_SSID`, `AP_PASS`, `AP_PORT`, `HMAC_SHARED_SECRET`).
 - App: Android (Kotlin + Compose). Permisos solicitados explícitamente
   (runtime). Andamio en `app/src/main/` (Manifest + Permissions + MainActivity).

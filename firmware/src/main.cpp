@@ -114,7 +114,7 @@ void setup() {
 
   initFlashBuffer();
   initSoftApLink(AP_SSID, AP_PASS, AP_PORT);
-  Serial.println("[FLOTADOR] Nodo dual ES3 Wi-Fi AP iniciado (telemetría cada 5 s por defecto)");
+  Serial.println("[FLOTADOR] Nodo dual ES3 Wi-Fi AP iniciado (telemetría cada 1 s por defecto)");
 }
 
 void loop() {

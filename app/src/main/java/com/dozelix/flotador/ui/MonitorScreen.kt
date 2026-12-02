@@ -510,7 +510,7 @@ private fun Esp32ControlCard(
                 )
                 Button(
                     onClick = {
-                        val ms = intervalInput.toIntOrNull() ?: 5_000
+                        val ms = intervalInput.toIntOrNull() ?: 1_000
                         onSendTelemetryInterval(ms)
                     },
                     modifier = Modifier

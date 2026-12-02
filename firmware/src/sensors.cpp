@@ -10,7 +10,10 @@ void initSensorsAndLed() {
 
 FloatReading readFloatSensors() {
   FloatReading reading;
-  reading.arribaOk = (digitalRead(FLOTADOR_ARRIBA_PIN) == LOW);
+  // Flotador superior (GPIO 4) invertido: mirando al suelo cierra reed a GND (LOW = sin agua);
+  // al subir con el agua abre contacto (HIGH = agua presente).
+  reading.arribaOk = (digitalRead(FLOTADOR_ARRIBA_PIN) == HIGH);
+  // Flotador inferior (GPIO 5) directo: cerrado a GND (LOW = agua presente).
   reading.abajoOk = (digitalRead(FLOTADOR_ABAJO_PIN) == LOW);
 
   if (reading.arribaOk && reading.abajoOk) {

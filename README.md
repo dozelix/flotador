@@ -11,7 +11,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | Integrantes | Dupla ES3 — completar nombres completos antes de la entrega en GitHub |
 | Sección | TI3042 — completar sección antes de la entrega |
 | Problema que resuelve | Evita que un estanque de agua se quede en seco o rebalse sin aviso oportuno, permitiendo conocer su estado en tiempo real y conservar historial incluso ante cortes de Wi-Fi o internet. |
-| Qué hace el sistema | Mide dos niveles discretos mediante dos flotadores magnéticos (`LLENO`, `MEDIO`, `SECO`, `FALLA`), envía telemetría JSON periódica cada 5 s y recibe órdenes remotas de configuración y prueba sobre el LED integrado con validación y acuse `ACK`/`ERR`. |
+| Qué hace el sistema | Mide dos niveles discretos mediante dos flotadores magnéticos (`LLENO`, `MEDIO`, `SECO`, `FALLA`), envía telemetría JSON periódica cada 1 s y recibe órdenes remotas de configuración y prueba sobre el LED integrado con validación y acuse `ACK`/`ERR`. |
 | Placa | ESP32 DevKit V1 (`ESP-WROOM-32`, entorno PlatformIO `esp32doit-devkit-v1`) |
 | Sensores | 2 × flotador magnético con rosca 10 mm e interruptor reed normal-abierto de 2 hilos (`GPIO 4` superior y `GPIO 5` inferior) |
 | Actuadores | LED integrado de placa en `GPIO 2` (modos remotos `AUTO`, `ON` y `OFF` para diagnóstico visual y alarma) |
@@ -26,7 +26,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 | Pin ESP32 | Componente | Observación |
 |---|---|---|
-| `GPIO 4` + `GND` | Flotador magnético superior (rosca 10 mm, 2 hilos) | Configurado como `INPUT_PULLUP` (~45 kΩ interno a 3,3 V). `LOW` = agua presente en tope máximo (`arriba = true`). |
+| `GPIO 4` + `GND` | Flotador magnético superior (rosca 10 mm, 2 hilos) | Configurado como `INPUT_PULLUP` (~45 kΩ interno a 3,3 V). Lógica invertida: `HIGH` (abierto al flotar) = agua presente en tope máximo (`arriba = true`); `LOW` (cerrado a `GND` mirando hacia el suelo) = sin agua (`arriba = false`). |
 | `GPIO 5` + `GND` | Flotador magnético inferior (rosca 10 mm, 2 hilos) | Configurado como `INPUT_PULLUP` (~45 kΩ interno a 3,3 V). `LOW` = agua mínima presente (`abajo = true`); `HIGH` = nivel `SECO`. |
 | `GPIO 2` | LED integrado en ESP32 DevKit V1 | Salida digital (`OUTPUT`) con resistencia limitadora de placa (~1 kΩ). Controlado por comando `SET_LED` (`AUTO` / `ON` / `OFF`). |
 | `VIN / Micro-USB` + `GND` | Fuente USB fija de 5 V (`>= 1 A`) | Alimentación regulada a 3,3 V mediante AMS1117 integrado en la placa. Sin batería externa. |
@@ -35,10 +35,10 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 | Flotador superior (`GPIO 4`) | Flotador inferior (`GPIO 5`) | Estado reportado | Significado operativo |
 |---|---|---|---|
-| Cerrado a `GND` (`true`) | Cerrado a `GND` (`true`) | `LLENO` | Nivel máximo alcanzado |
-| Abierto (`false`) | Cerrado a `GND` (`true`) | `MEDIO` | Nivel operativo normal entre ambos sensores |
-| Abierto (`false`) | Abierto (`false`) | `SECO` | Estanque bajo nivel mínimo; dispara alerta visual y notificación |
-| Cerrado a `GND` (`true`) | Abierto (`false`) | `FALLA` | Lectura físicamente inconsistente; advierte revisión mecánica o de cableado |
+| Abierto / `HIGH` (`true`) | Cerrado a `GND` / `LOW` (`true`) | `LLENO` | Nivel máximo alcanzado |
+| Cerrado a `GND` / `LOW` (`false`) | Cerrado a `GND` / `LOW` (`true`) | `MEDIO` | Nivel operativo normal entre ambos sensores |
+| Cerrado a `GND` / `LOW` (`false`) | Abierto / `HIGH` (`false`) | `SECO` | Estanque bajo nivel mínimo; dispara alerta visual y notificación |
+| Abierto / `HIGH` (`true`) | Abierto / `HIGH` (`false`) | `FALLA` | Lectura físicamente inconsistente; advierte revisión mecánica o de cableado |
 
 ---
 
@@ -51,7 +51,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | Dirección | Comando / Trama | Parámetros | Rango válido | Respuesta |
 |---|---|---|---|---|
 | App → ESP32 | `SET_LED` | `value` (`String`) | `"AUTO"`, `"ON"`, `"OFF"` | `ACK` (`LED=AUTO\|ON\|OFF`) o `ERR` (`INVALID_VALUE`) |
-| App → ESP32 | `SET_INTERVAL` | `value` (`Int` en ms) | `1000` a `60000` (defecto `5000`) | `ACK` (`INTERVAL_MS=<n>`) o `ERR` (`OUT_OF_RANGE`) |
+| App → ESP32 | `SET_INTERVAL` | `value` (`Int` en ms) | `1000` a `60000` (defecto `1000`) | `ACK` (`INTERVAL_MS=<n>`) o `ERR` (`OUT_OF_RANGE`) |
 | App → ESP32 | `PING` | `value` (`String`) | Texto libre (p. ej. `"CHECK"`) | `ACK` (`PONG`) |
 | App → ESP32 | Cualquier comando no definido | `value` libre | No aplica | `ERR` (`UNKNOWN_CMD`), no acciona ningún pin |
 | ESP32 → App | `TELEMETRY` | `seq`, `nivel`, `arriba`, `abajo`, `led`, `intervalMs`, `buffered`, `uptimeMs`, `hmac` | `nivel` en `{LLENO, MEDIO, SECO, FALLA}`, `intervalMs` en `1000..60000` | La app valida HMAC, actualiza indicador en vivo con hora exacta y persiste en Room |
@@ -62,8 +62,8 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 ### Ejemplos de tramas reales
 
-- **Telemetría periódica (`ESP32 → App`, cada 5000 ms):**
-  `{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":5000,"buffered":false,"uptimeMs":18400,"hmac":"<64-hex>"}`
+- **Telemetría periódica (`ESP32 → App`, cada 1000 ms):**
+  `{"type":"TELEMETRY","seq":14,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":1000,"buffered":false,"uptimeMs":18400,"hmac":"<64-hex>"}`
 - **Orden firmada (`App → ESP32`):**
   `{"type":"CMD","seq":101,"cmd":"SET_LED","value":"ON","hmac":"<64-hex>"}`
 - **Acuse positivo (`ESP32 → App`):**
@@ -78,7 +78,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | # | Control | Cómo está aplicado (archivo/línea) | Cómo lo comprobaron |
 |---|---|---|---|
 | 1 | Cifrado hardware-backed de secretos locales con **Android Keystore (AES-256-GCM)** + identidad **Google Sign-In / Firestore Zero-Trust** | `app/src/main/java/com/dozelix/flotador/data/KeystoreCrypto.kt` (líneas 13–63), `LocalWifiConfigStore.kt` (líneas 70–122), `MainActivity.kt` (`CredentialManager`) y `firestore.rules` (líneas 19–108). | Verificado en pruebas automatizadas contra emulador Firestore (`firestore.test.js`: 4/4 suites aprobadas rechazando accesos de otro `uid`, campos extra y enumeraciones inválidas) y compilación en Android. |
-| 2 | Autenticación e integridad **HMAC-SHA256** por trama TCP + rechazo estricto de credenciales débiles o de fábrica | `app/src/main/java/com/dozelix/flotador/data/ProtocolCodec.kt` (líneas 46–63, 151–211), `LocalWifiConfigStore.kt` (líneas 25–67), `firmware/src/security.cpp` (líneas 134–233) y `firmware/src/protocol.cpp` (líneas 95–189). | Probado con pruebas unitarias JVM en `ProtocolAndSecurityTest.kt` (`gradle :app:testDebugUnitTest` exitoso: acepta tramas con firma válida y descarta tramas manipuladas, truncadas o con claves débiles como `"1234"`). |
+| 2 | Autenticación e integridad **HMAC-SHA256** por trama TCP + rechazo estricto de credenciales débiles o de fábrica | `app/src/main/java/com/dozelix/flotador/data/ProtocolCodec.kt` (líneas 46–63, 151–211), `LocalWifiConfigStore.kt` (líneas 25–67), `firmware/src/security.cpp` (líneas 134–233) y `firmware/src/protocol.cpp` (líneas 120–214). | Probado con pruebas unitarias JVM en `ProtocolAndSecurityTest.kt` (`gradle :app:testDebugUnitTest` exitoso: acepta tramas con firma válida y descarta tramas manipuladas, truncadas o con claves débiles como `"1234"`). |
 
 **Qué quedaría expuesto sin estos controles:** Sin la firma HMAC-SHA256 ni la clave WPA2 fuerte del punto de acceso (`AP_PASS >= 8` chars sin claves por defecto), cualquier dispositivo cercano podría asociarse al Wi-Fi AP o inyectar paquetes JSON falsificados al puerto `44820` para engañar al operador con falsas alarmas `SECO`/`LLENO` o enviar comandos `SET_LED` / `SET_INTERVAL` al ESP32. Sin aislamiento por `uid` en Firestore ni cifrado en Keystore, otros usuarios autenticados o procesos con lectura de preferencias podrían leer o alterar el historial remoto y extraer el secreto compartido del teléfono.
 
@@ -110,10 +110,10 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 | Falla | Qué detecta el sistema y cómo | Qué hace | Cómo se recupera |
 |---|---|---|---|
-| Se pierde el enlace app–ESP32 (desconexión en caliente o alejamiento del AP) | App captura `IOException`/`SocketException`/`EOF` en `NivelClient.kt` y aplica timeout dinámico (`max(12 s, 2 × intervalo + 3 s)`). ESP32 detecta `!client.connected()` o `softAPgetStationNum() == 0`. | La app nunca sufre crash; muestra `SIN_SENAL` con contador de reintento conservando última lectura y hora. El ESP32 pasa LED en modo `AUTO` a parpadeo lento y encola lecturas en LittleFS. | La app reintenta con backoff `1..30 s` y se enlaza sola al volver el AP; el ESP32 vacía `/queue.jsonl` con bandera `buffered=true` sin reiniciar la app. |
+| Se pierde el enlace app–ESP32 (desconexión en caliente o alejamiento del AP) | App captura `IOException`/`SocketException`/`EOF` en `NivelClient.kt` y aplica timeout dinámico (`max(5 s, 2 × intervalo + 3 s)`). ESP32 detecta `!client.connected()` o `softAPgetStationNum() == 0`. | La app nunca sufre crash; muestra `SIN_SENAL` con contador de reintento conservando última lectura y hora. El ESP32 pasa LED en modo `AUTO` a parpadeo lento y encola lecturas en LittleFS. | La app reintenta con backoff `1..30 s` y se enlaza sola al volver el AP; el ESP32 vacía `/queue.jsonl` con bandera `buffered=true` sin reiniciar la app. |
 | El ESP32 se apaga o reinicia | Caída del Wi-Fi AP y cierre del socket en `NivelClient.kt` (`SIN_SENAL`). | App avisa pérdida de señal e inicia backoff `1..30 s` sin perder historial en Room. Al volver energía, el ESP32 levanta el SoftAP y lee NVS (`interval_ms`, `led_mode`) restaurando el LED. | Apenas el teléfono reasocia al AP del ESP32, `LocalNetworkMonitor` despierta `NivelClient`, reanuda telemetría en vivo y vacía LittleFS. |
 | La app se cierra o se cae | `WiFiServer` detecta `!client.connected()` en ESP32. | Las lecturas ya recibidas permanecen intactas en `flotador_offline.db` (Room). El ESP32 almacena lecturas locales en flash sin bloquear la supervisión. | Al reabrir la app, el usuario ve inmediatamente el historial local Room y el cliente TCP vuelve a conectarse a `192.168.4.1:44820` drenando LittleFS. |
-| Sensor entrega datos inválidos o inconsistentes (`arriba=true` y `abajo=false`) | Firmware y `ProtocolCodec.kt` evalúan la combinación lógica de ambos pines (`GPIO 4` y `GPIO 5`). | Se clasifica explícitamente como `FALLA`, enciende LED en modo `AUTO` y muestra banner ámbar de revisión en la pantalla principal. | Al destrabar o corregir el flotador inferior, el siguiente ciclo de 5 s restablece `LLENO`, `MEDIO` o `SECO`. |
+| Sensor entrega datos inválidos o inconsistentes (`arriba=true` y `abajo=false`) | Firmware y `ProtocolCodec.kt` evalúan la combinación lógica de ambos pines (`GPIO 4` invertido y `GPIO 5`). | Se clasifica explícitamente como `FALLA`, enciende LED en modo `AUTO` y muestra banner ámbar de revisión en la pantalla principal. | Al destrabar o corregir el flotador, el siguiente ciclo de 1 s restablece `LLENO`, `MEDIO` o `SECO`. |
 | Teléfono en Wi-Fi AP sin salida a internet (datos móviles apagados o sin señal) | `LocalNetworkMonitor` (`NET_CAPABILITY_VALIDATED == false`) detecta falta de internet en la red por defecto. | La app sigue operando 100 % contra `192.168.4.1` del ESP32 y acumula todas las lecturas en Room con `synced = 0`. | Si hay datos móviles activos sincroniza en paralelo por celular gracias a `wifiNetwork.socketFactory`; si no, sincroniza con backoff `1..30 s` al recuperar internet. |
 
 **Estado seguro del actuador:** El único actuador del sistema es el LED indicador de diagnóstico en `GPIO 2` (sin bomba ni relé de potencia). Ante falla crítica (`SECO` o `FALLA`) en modo `AUTO`, permanece encendido fijo como señal de advertencia local; ante pérdida de enlace TCP con nivel normal, parpadea lentamente para indicar desconexión, y al reiniciar retoma el modo persistido en NVS (`AUTO` por defecto).
@@ -133,7 +133,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | Espacio asignado | Partición `LittleFS` estándar de `~1,5 MB` (en ESP32 de 4 MB Flash); archivo lógico acotado a `~5,4 KB` |
 | Lecturas que caben | `120` lecturas (`MAX_BUFFERED_RECORDS = 120`) |
 | Qué pasa cuando se llena | Opera como buffer circular FIFO: al alcanzar 120 registros descarta la mitad más antigua (60 registros) y conserva los 60 más recientes más el nuevo registro |
-| Cómo se protege la flash del desgaste | Durante una desconexión **no escribe cada 5 s**: solo escribe en flash cuando cambia el estado (`LLENO`/`MEDIO`/`SECO`/`FALLA`) o como máximo cada `30 s` (`OFFLINE_FLASH_MIN_PERIOD_MS`), reduciendo en más de 6× las escrituras y evitando reescribir el archivo en cada ciclo |
+| Cómo se protege la flash del desgaste | Durante una desconexión **no escribe cada 1 s**: solo escribe en flash cuando cambia el estado (`LLENO`/`MEDIO`/`SECO`/`FALLA`) o como máximo cada `30 s` (`OFFLINE_FLASH_MIN_PERIOD_MS`), reduciendo en 30× las escrituras en estado estable y evitando reescribir el archivo en cada ciclo |
 | Cómo se vacía al reconectar | Cuando `cliente.connected()` vuelve a ser `true`, `drainFlashBufferChunk()` envía lotes no bloqueantes de hasta 3 registros por iteración marcados con `"buffered":true` y elimina `/queue.jsonl` al completar la cola |
 
 ---
@@ -145,7 +145,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 | Componente | Estado | Corriente (mA) | Fuente del dato | % del tiempo en ese estado | Corriente promedio (mA) |
 |---|---|---:|---|---:|---:|
 | ESP32-WROOM-32 | Activo Wi-Fi SoftAP + escucha TCP (`RX` + balizas AP) | 95,00 | Espressif ESP32 Datasheet v4.3, Tabla 18 (Wi-Fi RX / SoftAP activo ~95 mA) | 98 % | 93,10 |
-| ESP32-WROOM-32 | Ráfaga Wi-Fi TX (telemetría cada 5 s / ACK) | 200,00 | Espressif ESP32 Datasheet v4.3, Tabla 18 (802.11n/b/g TX 190–240 mA) | 2 % | 4,00 |
+| ESP32-WROOM-32 | Ráfaga Wi-Fi TX (telemetría cada 1 s / ACK) | 200,00 | Espressif ESP32 Datasheet v4.3, Tabla 18 (802.11n/b/g TX 190–240 mA) | 2 % | 4,00 |
 | 2 × Flotadores reed (`GPIO 4` y `GPIO 5`) | Cerrados a `GND` con `INPUT_PULLUP` (~45 kΩ a 3,3 V) | 0,15 | Espressif ESP32 Datasheet (3,3 V / 45 kΩ ≈ 0,073 mA por pin × 2) | 100 % | 0,15 |
 | LED integrado placa (`GPIO 2` + R 1 kΩ) | Encendido en modo `ON` o alarma `SECO`/`FALLA` | 2,00 | Esquemático ESP32 DevKit V1 ((3,3 V − 1,3 V) / 1 kΩ) | 10 % | 0,20 |
 | Regulador LDO AMS1117 + UART CP2102 | Conversión fija `5 V → 3,3 V` en reposo UART | 15,00 | AMS1117 Datasheet (~5 mA) + Silicon Labs CP2102 Datasheet (~10 mA) | 100 % | 15,00 |
@@ -155,7 +155,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 
 **Consumo de la app en el móvil:** La app utiliza lectura TCP bloqueante en `Dispatchers.IO` (`BufferedReader.readLine()`) sin sondeo activo (*busy-wait*), aplica espera creciente (`1..30 s`) cuando el AP del ESP32 no está disponible para no drenar batería con intentos constantes, no mantiene la pantalla encendida (`WAKE_LOCK` desactivado) y sincroniza Firestore por eventos con backoff `1..30 s` solo cuando hay internet validado.
 
-**Decisiones para ahorrar energía:** Se eligió un período por defecto de `5000 ms` (configurable entre `1000` y `60000 ms`) en vez de ráfagas continuas de sub-segundo, evitando saturar la radio Wi-Fi del ESP32 y del teléfono. Las reintentos de red aplican backoff exponencial hasta `30 s` para no consumir radio buscando punto de acceso sin descanso durante cortes prolongados, y las escrituras a flash se espacian al menos `30 s` salvo cambio de nivel.
+**Decisiones para ahorrar energía:** Se eligió un período por defecto de `1000 ms` (1 s, configurable entre `1000` y `60000 ms`) como equilibrio entre respuesta rápida ante riesgo de rebalse o trabajo en seco con agua y consumo estable sin saturar ráfagas de sub-segundo. Las reintentos de red aplican backoff exponencial hasta `30 s` para no consumir radio buscando punto de acceso sin descanso durante cortes prolongados, y las escrituras a flash se espacian al menos `30 s` salvo cambio de nivel.
 
 **Si el proyecto no va a batería:** El estanque monitoreado se encuentra junto a una toma domiciliaria fija de energía, por lo que el nodo opera conectado de forma permanente a una fuente USB `5 V` sin batería. Se descartó `deep sleep` porque apagaría la pila Wi-Fi e impediría recibir comandos bidireccionales inmediatos (`SET_LED`, `SET_INTERVAL`, `PING`) y detectar en tiempo real la transición a `SECO` o `FALLA`.
 
@@ -193,7 +193,7 @@ Sistema de monitoreo de nivel de estanque en red Wi-Fi local mediante **ESP32 De
 **Orden de arranque para la demostración:**
 1. Energizar el ESP32 por USB `5 V` (`115200 baudios`) y confirmar en consola `[AP] Red Wi-Fi activa: SSID=... IP=192.168.4.1 puerto=44820`.
 2. Conectar el teléfono Android al Wi-Fi `AP_SSID` generado por el ESP32 (puedes dejar datos móviles activos si quieres que Firestore sincronice en paralelo), abrir la app (sesión Google previamente iniciada), tocar **AP :44820** e ingresar el mismo `HMAC_SHARED_SECRET` (host por defecto `192.168.4.1`, puerto `44820`).
-3. Confirmar recepción automática de telemetría cada `5 s` con hora exacta, enviar un comando `SET_LED` válido (`ACK` con hora) y probar las 5 verificaciones en vivo: comando inexistente (`ERR UNKNOWN_CMD` sin accionar pines), valor fuera de rango (`SET_INTERVAL=999999` → `ERR OUT_OF_RANGE`), desconectar el cable USB del ESP32 (transición a `SIN_SENAL` con reintento exponencial sin crash), reconectar el USB (recuperación automática al reasociar al AP y drenado `Desde flash ESP32`) e inspección del historial con hora en el panel **Room**.
+3. Confirmar recepción automática de telemetría cada `1 s` con hora exacta, enviar un comando `SET_LED` válido (`ACK` con hora) y probar las 5 verificaciones en vivo: comando inexistente (`ERR UNKNOWN_CMD` sin accionar pines), valor fuera de rango (`SET_INTERVAL=999999` → `ERR OUT_OF_RANGE`), desconectar el cable USB del ESP32 (transición a `SIN_SENAL` con reintento exponencial sin crash), reconectar el USB (recuperación automática al reasociar al AP y drenado `Desde flash ESP32`) e inspección del historial con hora en el panel **Room**.
 
 ---
 

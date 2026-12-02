@@ -6,14 +6,14 @@ con **supervisión IoT** (ESP32 DevKit V1 + app móvil).
 - **Objetivo**: reportar el nivel del estanque (`LLENO` / `MEDIO` / `SECO` / `FALLA`)
   a la app y permitir comandos de configuración + prueba de LED integrado (`GPIO 2`).
 - **Hardware**: 2 flotadores magnéticos con rosca 10 mm (2 hilos, reed) en `GPIO 4`
-  (superior) y `GPIO 5` (inferior), LED integrado en `GPIO 2`, ESP32 DevKit V1.
+  (superior, lectura invertida: `HIGH`=con agua, `LOW`=sin agua) y `GPIO 5` (inferior, `LOW`=con agua), LED integrado en `GPIO 2`, ESP32 DevKit V1.
 - **Toolchain**: **PlatformIO** (`firmware/platformio.ini`, env `esp32dev`,
   placa `esp32doit-devkit-v1`, framework Arduino, filesystem `littlefs`).
   Código modular en `firmware/include/` y `firmware/src/`, más
   `firmware/include/secrets.h` (ignorado en Git).
 - **Software**: el micro genera su propio **Wi-Fi SoftAP** (`192.168.4.1`,
   `AP_SSID` / `AP_PASS` >= 8 chars) con servidor TCP en puerto `44820`, lee ambos
-  flotadores y envía telemetría JSON cada 5 s firmada con **HMAC-SHA256**
+  flotadores y envía telemetría JSON cada 1 s firmada con **HMAC-SHA256**
   (`SET_LED`, `SET_INTERVAL`, `PING`, `ACK`/`ERR`), con buffer circular en `LittleFS`.
 - **App móvil**: Android (Kotlin + Compose, `NivelClient` TCP a `192.168.4.1:44820`
   con `wifiNetwork.socketFactory` y backoff `1..30 s`, Room, Keystore, Google Sign-In + Firestore).

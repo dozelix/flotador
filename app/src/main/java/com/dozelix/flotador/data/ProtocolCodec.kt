@@ -132,7 +132,7 @@ object ProtocolCodec {
         val ledMode = json.optString("led", "AUTO").trim().uppercase()
         if (ledMode !in ALLOWED_LED_MODES) return InboundParseOutcome.Rejected("INVALID_LED")
 
-        val intervalMs = json.optInt("intervalMs", 5000)
+        val intervalMs = json.optInt("intervalMs", 1000)
         val buffered = json.optBoolean("buffered", false)
         val uptimeMs = json.optLong("uptimeMs", -1L)
         if (uptimeMs < 0L) return InboundParseOutcome.Rejected("INVALID_UPTIME")

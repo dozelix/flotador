@@ -20,18 +20,49 @@ String jsonEscape(const String& raw) {
   return out;
 }
 
-bool extractJsonString(const String& json, const char* key, String& outValue) {
+int findJsonValueStart(const String& json, const char* key) {
   String pattern = String("\"") + key + "\"";
-  int keyPos = json.indexOf(pattern);
-  if (keyPos < 0) return false;
-  int colonPos = json.indexOf(':', keyPos + static_cast<int>(pattern.length()));
-  if (colonPos < 0) return false;
-  int firstQuote = json.indexOf('"', colonPos + 1);
-  if (firstQuote < 0) return false;
+  int searchFrom = 0;
+  while (searchFrom < static_cast<int>(json.length())) {
+    int keyPos = json.indexOf(pattern, searchFrom);
+    if (keyPos < 0) return -1;
+
+    int prev = keyPos - 1;
+    while (prev >= 0 && (json[prev] == ' ' || json[prev] == '\t')) {
+      prev--;
+    }
+    if (prev >= 0 && json[prev] != '{' && json[prev] != ',') {
+      searchFrom = keyPos + static_cast<int>(pattern.length());
+      continue;
+    }
+
+    int afterKey = keyPos + static_cast<int>(pattern.length());
+    while (afterKey < static_cast<int>(json.length()) &&
+           (json[afterKey] == ' ' || json[afterKey] == '\t')) {
+      afterKey++;
+    }
+    if (afterKey >= static_cast<int>(json.length()) || json[afterKey] != ':') {
+      searchFrom = afterKey;
+      continue;
+    }
+
+    int valStart = afterKey + 1;
+    while (valStart < static_cast<int>(json.length()) &&
+           (json[valStart] == ' ' || json[valStart] == '\t')) {
+      valStart++;
+    }
+    return (valStart < static_cast<int>(json.length())) ? valStart : -1;
+  }
+  return -1;
+}
+
+bool extractJsonString(const String& json, const char* key, String& outValue) {
+  int valStart = findJsonValueStart(json, key);
+  if (valStart < 0 || json[valStart] != '"') return false;
 
   String val;
   bool escaped = false;
-  for (int i = firstQuote + 1; i < static_cast<int>(json.length()); ++i) {
+  for (int i = valStart + 1; i < static_cast<int>(json.length()); ++i) {
     char c = json[i];
     if (escaped) {
       val += c;
@@ -51,16 +82,10 @@ bool extractJsonString(const String& json, const char* key, String& outValue) {
 bool extractJsonIntOrString(const String& json, const char* key, String& outValue) {
   if (extractJsonString(json, key, outValue)) return true;
 
-  String pattern = String("\"") + key + "\"";
-  int keyPos = json.indexOf(pattern);
-  if (keyPos < 0) return false;
-  int colonPos = json.indexOf(':', keyPos + static_cast<int>(pattern.length()));
-  if (colonPos < 0) return false;
+  int valStart = findJsonValueStart(json, key);
+  if (valStart < 0) return false;
 
-  int i = colonPos + 1;
-  while (i < static_cast<int>(json.length()) && (json[i] == ' ' || json[i] == '\t')) {
-    i++;
-  }
+  int i = valStart;
   String num;
   while (i < static_cast<int>(json.length()) && (isDigit(json[i]) || json[i] == '-')) {
     num += json[i];

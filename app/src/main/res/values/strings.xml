@@ -49,7 +49,7 @@
 
     <!-- Estados -->
     <string name="status_lleno_title">Estanque LLENO</string>
-    <string name="status_lleno_desc">Flotador superior e inferior cerrados — nivel máximo</string>
+    <string name="status_lleno_desc">Ambos flotadores detectan agua — nivel máximo</string>
     <string name="status_medio_title">Nivel MEDIO</string>
     <string name="status_medio_desc">Flotador inferior con agua — por debajo del nivel máximo</string>
     <string name="status_seco_title">Estanque en SECO</string>

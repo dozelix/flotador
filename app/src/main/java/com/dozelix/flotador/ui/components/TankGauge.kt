@@ -218,7 +218,7 @@ fun TankGauge(
 
             val floatWidth = tankWidth * 0.22f
             val floatHeight = tankHeight * 0.11f
-            val floatTravel = floatHeight * 0.28f
+            val floatTravel = floatHeight * 0.42f
 
             // Upper float capsule (arriba)
             val topIndicatorColor = when (flotadorArriba) {

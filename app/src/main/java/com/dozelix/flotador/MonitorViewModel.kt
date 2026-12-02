@@ -61,7 +61,7 @@ data class MonitorUiState(
     val flotadorArriba: Boolean? = null,
     val flotadorAbajo: Boolean? = null,
     val activeLedMode: String = "AUTO",
-    val activeIntervalMs: Int = 5_000,
+    val activeIntervalMs: Int = 1_000,
     val lastReadingFromFlash: Boolean = false,
     val ultimoNivelConocido: String? = null,
     val ultimaLecturaFormatted: String? = null,
@@ -698,7 +698,7 @@ class MonitorViewModel(
 
     companion object {
         private const val TAG = "MonitorVM"
-        private const val MIN_SIGNAL_TIMEOUT_MS = 12_000L
+        private const val MIN_SIGNAL_TIMEOUT_MS = 5_000L
         private const val INITIAL_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
     }

@@ -4,7 +4,7 @@
 
   <!-- Title -->
   <text x="480" y="58" text-anchor="middle" font-size="22" font-weight="bold" fill="#0F172A">Esquema de Conexión — Flotador Dual + ESP32 DevKit V1</text>
-  <text x="480" y="82" text-anchor="middle" font-size="13" fill="#475569">Entrada digital INPUT_PULLUP (cerrado a GND = agua presente; abierto = sin agua / fail-safe)</text>
+  <text x="480" y="82" text-anchor="middle" font-size="13" fill="#475569">Entrada INPUT_PULLUP: GPIO 4 (superior) invertido (HIGH = con agua, LOW = sin agua) • GPIO 5 (inferior): LOW = con agua</text>
 
   <!-- USB 5V Power Supply -->
   <rect x="55" y="130" width="190" height="105" rx="12" fill="#EFF6FF" stroke="#0284C7" stroke-width="2"/>
