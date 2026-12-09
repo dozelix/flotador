@@ -1015,42 +1015,5 @@ for referencia in referencias:
     par.paragraph_format.first_line_indent = Cm(-1.0)
     par.paragraph_format.space_after = Pt(6)
 
-# ---------------------------------------------------------------- anexo
-SALTO()
-H1("Anexo A. Matriz de cumplimiento de la rúbrica")
-P(
-    "La Tabla A1 resume el estado del prototipo frente a los catorce criterios de la rúbrica de la "
-    "Unidad 4, con la evidencia que respalda cada uno. La matriz se construyó a partir de la "
-    "auditoría del código y de las pruebas ejecutadas sobre el estado final del repositorio."
-)
-T(
-    ["Criterio", "Peso", "Estado", "Evidencia principal"],
-    [
-        ["3.1.1.1 Protocolo con comandos definidos", "4,2", "Cumple", "Tabla de comandos, whitelist, firma previa a la ejecución."],
-        ["3.1.1.2 Integridad de tramas", "4,2", "Cumple", "Bordes {}, límite de 512 bytes, descarte hasta el salto de línea."],
-        ["3.1.1.3 Reconexión con espera creciente y tope", "4,8", "Cumple", "Backoff 1 a 30 s y despertar por monitor de red."],
-        ["3.1.1.4 Persistencia en flash del ESP32", "4,8", "Cumple", "LittleFS, NVS, cola de 120 registros y escritura espaciada."],
-        ["3.1.2.5 Orden de la aplicación y respuesta", "4,8", "Cumple", "Cadena UI, ViewModel, socket, firmware, GPIO 2 y ACK."],
-        ["3.1.2.6 ACK y ERR con hora", "4,8", "Cumple", "Parseo firmado, sello de tiempo y registro en Room."],
-        ["3.1.2.7 Almacenamiento local y sincronización", "5,4", "Cumple", "Room, clave de deduplicación estable, sincronización idempotente."],
-        ["3.1.3.8 Telemetría periódica autónoma", "4,2", "Cumple", "Bucle con millis, intervalo configurable y cola sin cliente."],
-        ["3.1.3.9 Recepción y validación de órdenes", "4,2", "Cumple", "UNKNOWN_CMD, INVALID_VALUE y OUT_OF_RANGE sin accionar pines."],
-        ["3.1.3.10 Cálculo de consumo y autonomía", "3,6", "Cumple", "Tabla por componente, suma verificada y justificación de fuente fija."],
-        ["3.1.4.11 Controles de seguridad", "4,8", "Cumple", "HMAC por trama, Keystore, reglas de Firestore y credenciales fuera del repositorio."],
-        ["3.1.4.12 Datos personales", "4,2", "Cumple", "Inventario de datos, aislamiento por usuario y ausencia de datos personales en el canal local."],
-        ["3.1.4.13 Plan de contingencia", "3,0", "Cumple", "Cinco escenarios documentados y respaldados por el código."],
-        ["3.1.4.14 Compatibilidad", "3,0", "Cumple", "minSdk 26, targetSdk 36, ABIs declaradas y prueba en emulador y dos dispositivos físicos."],
-    ],
-    anchos=[6.4, 1.4, 1.8, 8.0],
-    titulo="Tabla A1. Matriz de cumplimiento de los 14 criterios de la rúbrica.",
-)
-P(
-    "Los criterios se acreditan con evidencia verificable en el repositorio y en las pruebas "
-    "ejecutadas. Las mejoras pendientes identificadas en el análisis —transporte con TLS, "
-    "identificador de arranque en la telemetría y separación de tareas en el firmware— no afectan "
-    "el cumplimiento de los criterios de la unidad, pero se registran como hoja de ruta para una "
-    "implementación industrial."
-)
-
 doc.save(SALIDA)
 print(f"Informe generado en {SALIDA}")
