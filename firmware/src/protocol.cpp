@@ -92,6 +92,13 @@ bool extractJsonIntOrString(const String& json, const char* key, String& outValu
     i++;
   }
   if (num.isEmpty()) return false;
+  // El token numérico debe cerrar en un delimitador JSON: rechaza "seq":1x
+  if (i < static_cast<int>(json.length())) {
+    char terminator = json[i];
+    bool isDelimiter = terminator == ',' || terminator == '}' || terminator == ' ' ||
+                       terminator == '\n' || terminator == '\r' || terminator == '\t';
+    if (!isDelimiter) return false;
+  }
   outValue = num;
   return true;
 }

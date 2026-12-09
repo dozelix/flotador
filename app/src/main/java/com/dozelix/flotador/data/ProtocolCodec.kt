@@ -40,8 +40,10 @@ sealed interface InboundParseOutcome {
 
 object ProtocolCodec {
 
-    private val ALLOWED_LEVELS = setOf("LLENO", "MEDIO", "OK", "SECO", "FALLA")
     private val ALLOWED_LED_MODES = setOf("AUTO", "ON", "OFF")
+    private const val MIN_INTERVAL_MS = 1_000
+    private const val MAX_INTERVAL_MS = 60_000
+    private const val MAX_FRAME_BYTES = 512
 
     fun computeHmacHex(canonicalPayload: String, secret: String): String {
         val mac = Mac.getInstance("HmacSHA256")
@@ -84,6 +86,9 @@ object ProtocolCodec {
 
     fun parseInboundLine(rawLine: String, hmacSecret: String): InboundParseOutcome {
         val trimmed = rawLine.trim()
+        if (trimmed.toByteArray(StandardCharsets.UTF_8).size > MAX_FRAME_BYTES) {
+            return InboundParseOutcome.Rejected("FRAME_TOO_LONG")
+        }
         if (trimmed.length < 2 || !trimmed.startsWith("{") || !trimmed.endsWith("}")) {
             return InboundParseOutcome.Rejected("MALFORMED_BOUNDARY")
         }
@@ -96,11 +101,8 @@ object ProtocolCodec {
 
         val type = json.optString("type", "").trim().uppercase()
         if (type.isEmpty()) {
-            // Compatibilidad mínima con tramas legacy sin `type` solo si no se exige HMAC
-            if (LocalWifiConfig.isStrongSecret(hmacSecret)) {
-                return InboundParseOutcome.Rejected("MISSING_TYPE_OR_HMAC")
-            }
-            return parseLegacyTelemetry(json)
+            // Sin `type` no hay HMAC verificable: se rechaza siempre.
+            return InboundParseOutcome.Rejected("MISSING_TYPE_OR_HMAC")
         }
 
         if (!LocalWifiConfig.isStrongSecret(hmacSecret)) {
@@ -124,6 +126,21 @@ object ProtocolCodec {
         if (!json.has("seq") || !json.has("arriba") || !json.has("abajo") || !json.has("uptimeMs")) {
             return InboundParseOutcome.Rejected("MISSING_FIELDS")
         }
+        // Tipos estrictos: un campo corrupto no debe coercionarse a un valor "razonable".
+        if (json.opt("seq") !is Number || json.opt("uptimeMs") !is Number ||
+            json.opt("arriba") !is Boolean || json.opt("abajo") !is Boolean
+        ) {
+            return InboundParseOutcome.Rejected("INVALID_FIELD_TYPE")
+        }
+        if (json.has("buffered") && json.opt("buffered") !is Boolean) {
+            return InboundParseOutcome.Rejected("INVALID_FIELD_TYPE")
+        }
+        if (json.has("intervalMs") && json.opt("intervalMs") !is Number) {
+            return InboundParseOutcome.Rejected("INVALID_FIELD_TYPE")
+        }
+        if (json.has("nivel") && json.opt("nivel") !is String) {
+            return InboundParseOutcome.Rejected("INVALID_FIELD_TYPE")
+        }
         val seq = json.optLong("seq", -1L)
         if (seq <= 0L) return InboundParseOutcome.Rejected("INVALID_SEQ")
 
@@ -133,6 +150,9 @@ object ProtocolCodec {
         if (ledMode !in ALLOWED_LED_MODES) return InboundParseOutcome.Rejected("INVALID_LED")
 
         val intervalMs = json.optInt("intervalMs", 1000)
+        if (intervalMs !in MIN_INTERVAL_MS..MAX_INTERVAL_MS) {
+            return InboundParseOutcome.Rejected("INVALID_INTERVAL")
+        }
         val buffered = json.optBoolean("buffered", false)
         val uptimeMs = json.optLong("uptimeMs", -1L)
         if (uptimeMs < 0L) return InboundParseOutcome.Rejected("INVALID_UPTIME")
@@ -215,37 +235,6 @@ object ProtocolCodec {
                 cmd = cmd,
                 reason = reason,
                 uptimeMs = uptimeMs
-            )
-        )
-    }
-
-    private fun parseLegacyTelemetry(json: JSONObject): InboundParseOutcome {
-        val rawNivel = json.optString("nivel", "").trim().uppercase()
-        if (rawNivel !in ALLOWED_LEVELS) return InboundParseOutcome.Rejected("UNKNOWN_LEVEL")
-        val arriba = if (json.has("arriba")) json.optBoolean("arriba") else null
-        val abajo = if (json.has("abajo")) json.optBoolean("abajo") else null
-        val resolvedNivel = if (arriba != null && abajo != null) {
-            when {
-                arriba && abajo -> "LLENO"
-                !arriba && abajo -> "MEDIO"
-                !arriba && !abajo -> "SECO"
-                else -> "FALLA"
-            }
-        } else if (rawNivel == "OK") {
-            "MEDIO"
-        } else {
-            rawNivel
-        }
-        return InboundParseOutcome.Valid(
-            ParsedInboundFrame.Telemetry(
-                seq = json.optLong("seq", 0L),
-                nivel = resolvedNivel,
-                arriba = arriba,
-                abajo = abajo,
-                ledMode = null,
-                intervalMs = null,
-                bufferedFromFlash = json.optBoolean("buffered", false),
-                uptimeMs = json.optLong("uptimeMs", 0L)
             )
         )
     }

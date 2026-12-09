@@ -39,11 +39,7 @@ class LocalNetworkMonitor(context: Context) {
         }
 
         override fun onLost(network: Network) {
-            if (_wifiNetwork.value == network) {
-                _wifiNetwork.value = resolveCurrentWifiNetwork()
-            } else {
-                _wifiNetwork.value = resolveCurrentWifiNetwork()
-            }
+            _wifiNetwork.value = resolveCurrentWifiNetwork()
             _localWifiIp.value = resolveCurrentWifiIpv4()
         }
     }

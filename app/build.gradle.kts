@@ -1,8 +1,13 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
     id("com.google.devtools.ksp")
+}
+
+// Firebase solo se activa si el proyecto trae sus credenciales.
+// Sin google-services.json la app compila y arranca en modo "sin Firebase".
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {
@@ -16,6 +21,11 @@ android {
         versionCode = 1
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // ABIs soportadas explícitamente (coinciden con los valores por defecto de AGP).
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        }
     }
 
     buildFeatures {

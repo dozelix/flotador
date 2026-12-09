@@ -28,3 +28,16 @@ con **supervisión IoT** (ESP32 DevKit V1 + app móvil).
 Monitor serie a 115200 baudios (`pio device monitor`).
 
 Materiales, cableado y decisiones en `memory.md`.
+
+## Documentación y auditoría
+
+- **Informe de la Unidad 4**: `docs/informe/TI3042_U4_Informe_Flotador.docx`,
+  generado con `python3 docs/informe/generar_informe.py` sobre
+  `docs/informe/plantilla-TI3042.docx` (no editar el `.docx` a mano: se regenera).
+  El campo de tabla de contenidos se actualiza al abrir en Word.
+- **Auditoría técnica**: `docs/auditoria-u4.md` — estado de los 14 criterios,
+  correcciones aplicadas y observaciones pendientes.
+- **Antes de auditar**: `git fetch` y comparar contra `origin/master`; auditar el
+  código real, no la copia local desactualizada.
+- **Informes de subagentes**: pueden llegar incompletos o inventar citas de línea;
+  toda afirmación se re-verifica en el archivo antes de incorporarla.

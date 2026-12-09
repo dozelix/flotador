@@ -83,6 +83,50 @@ class ProtocolAndSecurityTest {
     }
 
     @Test
+    fun rejectsUnsignedFramesEvenWithoutConfiguredSecret() {
+        // Sin `type` no hay HMAC verificable: no se acepta ni en modo degradado.
+        val legacyJson = """{"nivel":"MEDIO","arriba":false,"abajo":true}"""
+        val withStrong = ProtocolCodec.parseInboundLine(legacyJson, testSecret)
+        assertTrue(withStrong is InboundParseOutcome.Rejected)
+        assertEquals("MISSING_TYPE_OR_HMAC", (withStrong as InboundParseOutcome.Rejected).reason)
+
+        val withoutSecret = ProtocolCodec.parseInboundLine(legacyJson, "")
+        assertTrue(withoutSecret is InboundParseOutcome.Rejected)
+        assertEquals("MISSING_TYPE_OR_HMAC", (withoutSecret as InboundParseOutcome.Rejected).reason)
+    }
+
+    @Test
+    fun rejectsTelemetryWithIntervalOutOfRange() {
+        val hmac = ProtocolCodec.computeHmacHex(
+            "TELEMETRY|15|MEDIO|false|true|AUTO|999999|false|19500",
+            testSecret
+        )
+        val json =
+            """{"type":"TELEMETRY","seq":15,"nivel":"MEDIO","arriba":false,"abajo":true,"led":"AUTO","intervalMs":999999,"buffered":false,"uptimeMs":19500,"hmac":"$hmac"}"""
+        val outcome = ProtocolCodec.parseInboundLine(json, testSecret)
+        assertTrue(outcome is InboundParseOutcome.Rejected)
+        assertEquals("INVALID_INTERVAL", (outcome as InboundParseOutcome.Rejected).reason)
+    }
+
+    @Test
+    fun rejectsOversizedAndMistypedFrames() {
+        val oversized = "{" + "\"pad\":\"" + "a".repeat(600) + "\"}"
+        val tooLong = ProtocolCodec.parseInboundLine(oversized, testSecret)
+        assertTrue(tooLong is InboundParseOutcome.Rejected)
+        assertEquals("FRAME_TOO_LONG", (tooLong as InboundParseOutcome.Rejected).reason)
+
+        val mistypedHmac = ProtocolCodec.computeHmacHex(
+            "TELEMETRY|16|SECO|false|false|AUTO|1000|false|20000",
+            testSecret
+        )
+        val mistyped =
+            """{"type":"TELEMETRY","seq":16,"arriba":"x","abajo":false,"led":"AUTO","intervalMs":1000,"buffered":false,"uptimeMs":20000,"hmac":"$mistypedHmac"}"""
+        val badType = ProtocolCodec.parseInboundLine(mistyped, testSecret)
+        assertTrue(badType is InboundParseOutcome.Rejected)
+        assertEquals("INVALID_FIELD_TYPE", (badType as InboundParseOutcome.Rejected).reason)
+    }
+
+    @Test
     fun softApDefaultsAndHostNormalization() {
         assertEquals("192.168.4.1", LocalWifiConfig.DEFAULT_HOST)
         assertEquals(44820, LocalWifiConfig.DEFAULT_PORT)

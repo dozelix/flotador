@@ -72,6 +72,7 @@ import com.dozelix.flotador.ui.MonitorScreen
 import com.dozelix.flotador.ui.OnboardingScreen
 import com.dozelix.flotador.ui.theme.FlotadorTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -90,9 +91,40 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun FirebaseConfigMissingScreen() {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WarningAmber,
+            contentDescription = null,
+            modifier = Modifier.size(48.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Firebase no está configurado",
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Agrega app/google-services.json y vuelve a compilar para habilitar " +
+                "el inicio de sesión y la sincronización en la nube.",
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun AppNavigation() {
-    val auth = Firebase.auth
     val context = LocalContext.current
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        FirebaseConfigMissingScreen()
+        return
+    }
+    val auth = Firebase.auth
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 

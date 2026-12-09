@@ -1,5 +1,6 @@
 package com.dozelix.flotador.data.local
 
+import com.dozelix.flotador.data.DedupKey
 import com.dozelix.flotador.data.OperationType
 import com.dozelix.flotador.data.UserTankRepository
 import com.dozelix.flotador.data.handleFirestoreError
@@ -43,11 +44,12 @@ class TelemetrySyncRepository(
         uptimeMs: Long,
         recordedAtMillis: Long
     ): Boolean {
-        val dedupKey = if (seq > 0L) {
-            "rd_${seq}_${uptimeMs}"
-        } else {
-            "rd_legacy_${recordedAtMillis}_${nivel}"
-        }
+        val dedupKey = DedupKey.build(
+            seq = seq,
+            uptimeMs = uptimeMs,
+            recordedAtMillis = recordedAtMillis,
+            nivel = nivel
+        )
         val entity = ReadingEntity(
             dedupKey = dedupKey,
             userId = userId,

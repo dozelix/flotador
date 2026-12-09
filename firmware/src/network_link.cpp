@@ -8,6 +8,7 @@ WiFiServer* s_server = nullptr;
 WiFiClient s_client;
 bool s_wasConnected = false;
 String s_rxLineBuffer = "";
+bool s_discardOversizedLine = false;
 }  // namespace
 
 void initSoftApLink(const char* apSsid, const char* apPass, uint16_t port) {
@@ -50,6 +51,7 @@ void pollSoftApLink() {
     }
     s_client.stop();
     s_rxLineBuffer = "";
+    s_discardOversizedLine = false;
     s_wasConnected = false;
   }
 
@@ -62,6 +64,7 @@ void pollSoftApLink() {
       s_client = incoming;
       s_client.setNoDelay(true);
       s_rxLineBuffer = "";
+      s_discardOversizedLine = false;
       s_wasConnected = true;
       Serial.printf("[TCP] App conectada al AP desde %s\n",
                     s_client.remoteIP().toString().c_str());
@@ -74,6 +77,7 @@ void pollSoftApLink() {
     }
     s_client.stop();
     s_rxLineBuffer = "";
+    s_discardOversizedLine = false;
     s_wasConnected = false;
   }
 }
@@ -83,6 +87,12 @@ void pollIncomingLines(LineCallback onLine) {
     char c = static_cast<char>(s_client.read());
     if (c == '\r') continue;
     if (c == '\n') {
+      if (s_discardOversizedLine) {
+        // Fin de la trama sobredimensionada: se descarta completa.
+        s_discardOversizedLine = false;
+        s_rxLineBuffer = "";
+        continue;
+      }
       String line = s_rxLineBuffer;
       s_rxLineBuffer = "";
       line.trim();
@@ -90,11 +100,14 @@ void pollIncomingLines(LineCallback onLine) {
         onLine(line);
       }
     } else {
+      if (s_discardOversizedLine) continue;
       if (s_rxLineBuffer.length() < MAX_RX_LINE_LEN) {
         s_rxLineBuffer += c;
       } else {
-        // Descarta tramas sobredimensionadas sin bloquear
+        // Trama sobredimensionada: se marca descartar hasta el próximo '\n'
+        // para que la cola no se interprete como una trama nueva.
         s_rxLineBuffer = "";
+        s_discardOversizedLine = true;
       }
     }
   }
