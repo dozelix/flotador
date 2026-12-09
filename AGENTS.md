@@ -31,10 +31,18 @@ Materiales, cableado y decisiones en `memory.md`.
 
 ## Documentación y auditoría
 
+- **Estructura de `docs/`**: `Plantillas/` guarda las plantillas institucionales
+  (`TI3042_U4_Plantilla_Informe.docx`); `Tools/` guarda los scripts que generan
+  entregables (`generar_informe.py`); `assets/` guarda imágenes y materiales
+  (`esquema-arduino.svg`, `esquema-conexion.png` y `assets/aistudio/` con la captura
+  de la app y los archivos de referencia del export); `informe/` guarda solo los
+  entregables finales (`.docx`).
 - **Informe de la Unidad 4**: `docs/informe/TI3042_U4_Informe_Flotador.docx`,
-  generado con `python3 docs/informe/generar_informe.py` sobre
-  `docs/informe/plantilla-TI3042.docx` (no editar el `.docx` a mano: se regenera).
-  El campo de tabla de contenidos se actualiza al abrir en Word.
+  generado con `python3 docs/Tools/generar_informe.py` a partir de
+  `docs/Plantillas/TI3042_U4_Plantilla_Informe.docx`. El generador produce una
+  versión base: la copia entregada puede estar editada a mano en Word, así que no
+  regenerar sin antes salvaguardar la versión editada. El campo de tabla de
+  contenidos se actualiza al abrir en Word.
 - **Auditoría técnica**: `docs/auditoria-u4.md` — estado de los 14 criterios,
   correcciones aplicadas y observaciones pendientes.
 - **Antes de auditar**: `git fetch` y comparar contra `origin/master`; auditar el

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Genera el informe de la Unidad 4 (TI 3042) sobre la plantilla institucional.
 
-Uso:
-    python3 docs/informe/generar_informe.py
+Uso (desde la raíz del repositorio):
+    python3 docs/Tools/generar_informe.py
 
 Requiere python-docx (instalado en el entorno del sistema).
 """
+
+from pathlib import Path
 
 from docx import Document
 from docx.enum.section import WD_SECTION
@@ -16,10 +18,11 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-PLANTILLA = "docs/informe/plantilla-TI3042.docx"
-SALIDA = "docs/informe/TI3042_U4_Informe_Flotador.docx"
-ESQUEMA = "docs/informe/esquema-conexion.png"
-CAPTURA = "public/assets/aistudio/screenshot_1_5ce739c3.png"
+ROOT = Path(__file__).resolve().parents[2]
+PLANTILLA = str(ROOT / "docs/Plantillas/TI3042_U4_Plantilla_Informe.docx")
+SALIDA = str(ROOT / "docs/informe/TI3042_U4_Informe_Flotador.docx")
+ESQUEMA = str(ROOT / "docs/assets/esquema-conexion.png")
+CAPTURA = str(ROOT / "docs/assets/aistudio/screenshot_1_5ce739c3.png")
 
 doc = Document(PLANTILLA)
 

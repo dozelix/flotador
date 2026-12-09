@@ -43,3 +43,7 @@ app/google-services.json
 # --- Sistema operativo ---
 .DS_Store
 Thumbs.db
+
+# Python (scripts de docs/Tools)
+__pycache__/
+*.pyc
